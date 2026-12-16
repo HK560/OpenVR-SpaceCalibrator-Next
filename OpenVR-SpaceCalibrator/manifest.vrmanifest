@@ -8,8 +8,12 @@
 
 		"strings": {
 			"en_us": {
-				"name": "Space Calibrator",
-				"description": "OpenVR Space Calibrator Overlay"
+				"name": "空间校准器",
+				"description": "OpenVR 空间校准器面板"
+			},
+			"zh_cn": {
+				"name": "空间校准器",
+				"description": "OpenVR 空间校准器面板"
 			}
 		}
 	}]

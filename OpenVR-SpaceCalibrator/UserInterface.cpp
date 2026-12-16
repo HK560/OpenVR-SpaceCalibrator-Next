@@ -73,7 +73,7 @@ void BuildMenu(bool runningInOverlay)
 	{
 		if (CalCtx.validProfile && !CalCtx.enabled)
 		{
-			ImGui::TextColored(ImColor(0.8f, 0.2f, 0.2f), "Reference (%s) HMD not detected, profile disabled", CalCtx.referenceTrackingSystem.c_str());
+			ImGui::TextColored(ImColor(0.8f, 0.2f, 0.2f), "未检测到参考（%s）头显，配置已禁用", CalCtx.referenceTrackingSystem.c_str());
 			ImGui::Text("");
 		}
 
@@ -84,22 +84,22 @@ void BuildMenu(bool runningInOverlay)
 			scale = 1.0f / 3.0f;
 		}
 
-		if (ImGui::Button("Start Calibration", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
+		if (ImGui::Button("开始校准", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 		{
-			ImGui::OpenPopup("Calibration Progress");
+			ImGui::OpenPopup("校准进度");
 			StartCalibration();
 		}
 
 		if (CalCtx.validProfile)
 		{
 			ImGui::SameLine();
-			if (ImGui::Button("Edit Calibration", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
+			if (ImGui::Button("编辑校准", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 			{
 				CalCtx.state = CalibrationState::Editing;
 			}
 
 			ImGui::SameLine();
-			if (ImGui::Button("Clear Calibration", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
+			if (ImGui::Button("清除校准", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 			{
 				CalCtx.Clear();
 				SaveProfile(CalCtx);
@@ -115,7 +115,7 @@ void BuildMenu(bool runningInOverlay)
 		}
 
 		ImGui::Text("");
-		if (ImGui::Button("Copy Chaperone Bounds to profile", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
+		if (ImGui::Button("将房间边界复制到配置", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 		{
 			LoadChaperoneBounds();
 			SaveProfile(CalCtx);
@@ -124,12 +124,12 @@ void BuildMenu(bool runningInOverlay)
 		if (CalCtx.chaperone.valid)
 		{
 			ImGui::SameLine();
-			if (ImGui::Button("Paste Chaperone Bounds", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
+			if (ImGui::Button("粘贴房间边界", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 			{
 				ApplyChaperoneBounds();
 			}
 
-			if (ImGui::Checkbox(" Paste Chaperone Bounds automatically when geometry resets", &CalCtx.chaperone.autoApply))
+			if (ImGui::Checkbox(" 几何重置时自动粘贴房间边界", &CalCtx.chaperone.autoApply))
 			{
 				SaveProfile(CalCtx);
 			}
@@ -139,18 +139,18 @@ void BuildMenu(bool runningInOverlay)
 		auto speed = CalCtx.calibrationSpeed;
 
 		ImGui::Columns(4, NULL, false);
-		ImGui::Text("Calibration Speed");
+		ImGui::Text("校准速度");
 
 		ImGui::NextColumn();
-		if (ImGui::RadioButton(" Fast          ", speed == CalibrationContext::FAST))
+		if (ImGui::RadioButton(" 快速          ", speed == CalibrationContext::FAST))
 			CalCtx.calibrationSpeed = CalibrationContext::FAST;
 
 		ImGui::NextColumn();
-		if (ImGui::RadioButton(" Slow          ", speed == CalibrationContext::SLOW))
+		if (ImGui::RadioButton(" 慢速          ", speed == CalibrationContext::SLOW))
 			CalCtx.calibrationSpeed = CalibrationContext::SLOW;
 
 		ImGui::NextColumn();
-		if (ImGui::RadioButton(" Very Slow     ", speed == CalibrationContext::VERY_SLOW))
+		if (ImGui::RadioButton(" 极慢          ", speed == CalibrationContext::VERY_SLOW))
 			CalCtx.calibrationSpeed = CalibrationContext::VERY_SLOW;
 
 		ImGui::Columns(1);
@@ -159,7 +159,7 @@ void BuildMenu(bool runningInOverlay)
 	{
 		BuildProfileEditor();
 
-		if (ImGui::Button("Save Profile", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2)))
+		if (ImGui::Button("保存配置", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2)))
 		{
 			SaveProfile(CalCtx);
 			CalCtx.state = CalibrationState::None;
@@ -167,22 +167,22 @@ void BuildMenu(bool runningInOverlay)
 	}
 	else
 	{
-		ImGui::Button("Calibration in progress...", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2));
+		ImGui::Button("正在校准...", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2));
 	}
 
 	ImGui::SetNextWindowPos(ImVec2(10.0f, ImGui::GetWindowHeight() - ImGui::GetItemsLineHeightWithSpacing()));
 	ImGui::BeginChild("bottom line", ImVec2(ImGui::GetWindowWidth() - 20.0f, ImGui::GetItemsLineHeightWithSpacing() * 2), false);
-	ImGui::Text("OpenVR Space Calibrator v" SPACECAL_VERSION_STRING " - by tach/pushrax");
+	ImGui::Text("OpenVR 空间校准器 v" SPACECAL_VERSION_STRING " - 作者 tach/pushrax");
 	if (runningInOverlay)
 	{
 		ImGui::SameLine();
-		ImGui::Text("- close VR overlay to use mouse");
+		ImGui::Text("- 关闭 VR 面板后可使用鼠标");
 	}
 	ImGui::EndChild();
 
 	ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiSetCond_Always);
 	ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - 40.0f, io.DisplaySize.y - 40.0f), ImGuiSetCond_Always);
-	if (ImGui::BeginPopupModal("Calibration Progress", nullptr, bareWindowFlags))
+	if (ImGui::BeginPopupModal("校准进度", nullptr, bareWindowFlags))
 	{
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, (ImVec4)ImColor(0, 0, 0));
 		for (auto &message : CalCtx.messages)
@@ -206,7 +206,7 @@ void BuildMenu(bool runningInOverlay)
 		if (CalCtx.state == CalibrationState::None)
 		{
 			ImGui::Text("");
-			if (ImGui::Button("Close", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2)))
+			if (ImGui::Button("关闭", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2)))
 				ImGui::CloseCurrentPopup();
 		}
 
@@ -218,16 +218,16 @@ void BuildSystemSelection(const VRState &state)
 {
 	if (state.trackingSystems.empty())
 	{
-		ImGui::Text("No tracked devices are present");
+		ImGui::Text("未检测到任何被追踪的设备");
 		return;
 	}
 
 	ImGuiStyle &style = ImGui::GetStyle();
 	float paneWidth = ImGui::GetWindowContentRegionWidth() / 2 - style.FramePadding.x;
 
-	TextWithWidth("ReferenceSystemLabel", "Reference Space", paneWidth);
+	TextWithWidth("ReferenceSystemLabel", "参考空间", paneWidth);
 	ImGui::SameLine();
-	TextWithWidth("TargetSystemLabel", "Target Space", paneWidth);
+	TextWithWidth("TargetSystemLabel", "目标空间", paneWidth);
 
 	int currentReferenceSystem = -1;
 	int currentTargetSystem = -1;
@@ -316,7 +316,7 @@ std::string LabelString(const VRDevice &device)
 
 void BuildDeviceSelection(const VRState &state, int &selected, const std::string &system)
 {
-	ImGui::TextColored(ImColor(0.5f, 0.5f, 0.5f), "Devices from: %s", system.c_str());
+	ImGui::TextColored(ImColor(0.5f, 0.5f, 0.5f), "设备来源：%s", system.c_str());
 
 	if (selected != -1)
 	{
@@ -388,7 +388,7 @@ void BuildDeviceSelections(const VRState &state)
 	CalCtx.targetID = selectedCalDevice;
 	ImGui::EndChild();
 
-	if (ImGui::Button("Identify selected devices (blinks LED or vibrates)", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeightWithSpacing() + 4.0f)))
+	if (ImGui::Button("识别所选设备（闪烁指示灯或振动）", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeightWithSpacing() + 4.0f)))
 	{
 		for (unsigned i = 0; i < 100; ++i)
 		{
@@ -464,11 +464,11 @@ void BuildProfileEditor()
 	float width = ImGui::GetWindowContentRegionWidth() / 3.0f - style.FramePadding.x;
 	float widthF = width - style.FramePadding.x;
 
-	TextWithWidth("YawLabel", "Yaw", width);
+	TextWithWidth("YawLabel", "偏航角", width);
 	ImGui::SameLine();
-	TextWithWidth("PitchLabel", "Pitch", width);
+	TextWithWidth("PitchLabel", "俯仰角", width);
 	ImGui::SameLine();
-	TextWithWidth("RollLabel", "Roll", width);
+	TextWithWidth("RollLabel", "翻滚角", width);
 
 	ImGui::PushItemWidth(widthF);
 	ImGui::InputDouble("##Yaw", &CalCtx.calibratedRotation(1), 0.1, 1.0, "%.8f");
@@ -489,7 +489,7 @@ void BuildProfileEditor()
 	ImGui::SameLine();
 	ImGui::InputDouble("##Z", &CalCtx.calibratedTranslation(2), 1.0, 10.0, "%.8f");
 
-	TextWithWidth("ScaleLabel", "Scale", width);
+	TextWithWidth("ScaleLabel", "缩放比例", width);
 
 	ImGui::InputDouble("##Scale", &CalCtx.calibratedScale, 0.0001, 0.01, "%.8f");
 	ImGui::PopItemWidth();

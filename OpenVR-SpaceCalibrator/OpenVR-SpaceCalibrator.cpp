@@ -56,6 +56,47 @@ static int fboTextureWidth = 0, fboTextureHeight = 0;
 
 static char cwd[MAX_PATH];
 
+// 查找系统中可显示中文的字体，优先使用微软雅黑，缺失时回退到黑体/宋体
+static const char *FindCJKFontPath(char *buffer, size_t bufferSize)
+{
+	static const char *candidates[] = {
+		"\\Fonts\\msyh.ttc",
+		"\\Fonts\\msyh.ttf",
+		"\\Fonts\\simhei.ttf",
+		"\\Fonts\\simsun.ttc",
+	};
+
+	char windowsDir[MAX_PATH];
+	UINT len = GetWindowsDirectoryA(windowsDir, MAX_PATH);
+	if (len == 0 || len >= MAX_PATH)
+		return nullptr;
+
+	for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i)
+	{
+		sprintf_s(buffer, bufferSize, "%s%s", windowsDir, candidates[i]);
+		if (GetFileAttributesA(buffer) != INVALID_FILE_ATTRIBUTES)
+			return buffer;
+	}
+	return nullptr;
+}
+
+// 构建界面字体图集所需的字形范围：在常用简体中文字集基础上补充界面文案中用到的全部汉字，
+// 避免“编辑”“闪烁”等不在常用字表中的字符显示为“?”。新增中文界面文案时需同步更新此字符列表。
+static const ImWchar *GetUIGlyphRanges(ImFontAtlas *fonts)
+{
+	static ImVector<ImWchar> ranges;
+	static bool built = false;
+	if (!built)
+	{
+		ImFontAtlas::GlyphRangesBuilder builder;
+		builder.AddRanges(fonts->GetGlyphRangesChineseSimplifiedCommon());
+		builder.AddText("按败板版包保备被本比闭避边编标别并采参测查差常成初除创存错打大到的灯动读度法翻房放符俯复个关滚过航号何黑后化换回或极集辑几间检简建将角界进禁旧开考可空快宽来理例列另乱码慢免面目内配偏平其启器清取缺任仍软闪少设失时识实使始示式鼠烁宋速缩所体贴统头图退完微为未文纹无误息系先显效校信行需序旋选雅仰样一移已以用优有源运在粘找者振正证值止只指制置中重转追准字自踪作");
+		builder.BuildRanges(&ranges);
+		built = true;
+	}
+	return ranges.Data;
+}
+
 void CreateGLFWWindow()
 {
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -70,7 +111,7 @@ void CreateGLFWWindow()
 	fboTextureWidth = 1200;
 	fboTextureHeight = 800;
 
-	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "OpenVR-SpaceCalibrator", NULL, NULL);
+	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "OpenVR 空间校准器", NULL, NULL);
 	if (!glfwWindow)
 		throw std::runtime_error("Failed to create window");
 
@@ -90,7 +131,20 @@ void CreateGLFWWindow()
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 	io.IniFilename = nullptr;
-	io.Fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 24.0f);
+	char cjkFontPath[MAX_PATH];
+	if (FindCJKFontPath(cjkFontPath, sizeof(cjkFontPath)) != nullptr)
+	{
+		// 使用系统中文字体并只打包简体中文常用字，避免纹理图集过大
+		ImFontConfig fontConfig;
+		fontConfig.OversampleH = 2;
+		fontConfig.OversampleV = 1;
+		io.Fonts->AddFontFromFileTTF(cjkFontPath, 24.0f, &fontConfig, GetUIGlyphRanges(io.Fonts));
+	}
+	else
+	{
+		// 未找到中文字体时仍使用内置字体，保证界面可启动
+		io.Fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 24.0f);
+	}
 
 	ImGui_ImplGlfw_InitForOpenGL(glfwWindow, true);
 	ImGui_ImplOpenGL3_Init("#version 330");
@@ -122,17 +176,17 @@ void TryCreateVROverlay()
 		return;
 
 	vr::VROverlayError error = vr::VROverlay()->CreateDashboardOverlay(
-		"pushrax.SpaceCalibrator", "Space Cal",
+		"pushrax.SpaceCalibrator", "空间校准器",
 		&overlayMainHandle, &overlayThumbnailHandle
 	);
 
 	if (error == vr::VROverlayError_KeyInUse)
 	{
-		throw std::runtime_error("Another instance of OpenVR Space Calibrator is already running");
+		throw std::runtime_error("已有另一个 OpenVR 空间校准器实例正在运行");
 	}
 	else if (error != vr::VROverlayError_None)
 	{
-		throw std::runtime_error("Error creating VR overlay: " + std::string(vr::VROverlay()->GetOverlayErrorNameFromEnum(error)));
+		throw std::runtime_error("创建 VR 面板失败：" + std::string(vr::VROverlay()->GetOverlayErrorNameFromEnum(error)));
 	}
 
 	vr::VROverlay()->SetOverlayWidthInMeters(overlayMainHandle, 3.0f);
@@ -151,7 +205,7 @@ void ActivateMultipleDrivers()
 
 	if (vrSettingsError != vr::VRSettingsError_None)
 	{
-		std::string err = "Could not read \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" setting: "
+		std::string err = "无法读取 \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" 设置："
 			+ vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError);
 
 		throw std::runtime_error(err);
@@ -162,7 +216,7 @@ void ActivateMultipleDrivers()
 		vr::VRSettings()->SetBool(vr::k_pch_SteamVR_Section, vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool, true, &vrSettingsError);
 		if (vrSettingsError != vr::VRSettingsError_None)
 		{
-			std::string err = "Could not set \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" setting: "
+			std::string err = "无法设置 \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" 设置："
 				+ vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError);
 
 			throw std::runtime_error(err);
@@ -183,20 +237,20 @@ void InitVR()
 	if (initError != vr::VRInitError_None)
 	{
 		auto error = vr::VR_GetVRInitErrorAsEnglishDescription(initError);
-		throw std::runtime_error("OpenVR error:" + std::string(error));
+		throw std::runtime_error("OpenVR 错误：" + std::string(error));
 	}
 
 	if (!vr::VR_IsInterfaceVersionValid(vr::IVRSystem_Version))
 	{
-		throw std::runtime_error("OpenVR error: Outdated IVRSystem_Version");
+		throw std::runtime_error("OpenVR 错误：IVRSystem_Version 版本过旧");
 	}
 	else if (!vr::VR_IsInterfaceVersionValid(vr::IVRSettings_Version))
 	{
-		throw std::runtime_error("OpenVR error: Outdated IVRSettings_Version");
+		throw std::runtime_error("OpenVR 错误：IVRSettings_Version 版本过旧");
 	}
 	else if (!vr::VR_IsInterfaceVersionValid(vr::IVROverlay_Version))
 	{
-		throw std::runtime_error("OpenVR error: Outdated IVROverlay_Version");
+		throw std::runtime_error("OpenVR 错误：IVROverlay_Version 版本过旧");
 	}
 
 	ActivateMultipleDrivers();
@@ -248,7 +302,7 @@ void RunLoop()
 
 				vr::VROverlay()->ShowKeyboardForOverlay(
 					overlayMainHandle, vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeSingleLine,
-					unFlags, "Space Calibrator Overlay", sizeof buf, buf, 0
+					unFlags, "空间校准器面板", sizeof buf, buf, 0
 				);
 				keyboardOpen = true;
 			}
@@ -350,7 +404,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 
 	if (!glfwInit())
 	{
-		MessageBox(nullptr, L"Failed to initialize GLFW", L"", 0);
+		MessageBox(nullptr, L"GLFW 初始化失败", L"", 0);
 		return 0;
 	}
 
@@ -379,8 +433,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	{
 		std::cerr << "Runtime error: " << e.what() << std::endl;
 		wchar_t message[1024];
-		swprintf(message, 1024, L"%hs", e.what());
-		MessageBox(nullptr, message, L"Runtime Error", 0);
+		// 错误信息以 UTF-8 保存，需显式按 UTF-8 转换为宽字符，避免中文乱码
+		MultiByteToWideChar(CP_UTF8, 0, e.what(), -1, message, (int)(sizeof(message) / sizeof(message[0])));
+		MessageBox(nullptr, message, L"运行时错误", 0);
 	}
 
 	if (glfwWindow)

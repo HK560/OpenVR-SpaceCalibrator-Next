@@ -112,7 +112,7 @@ Eigen::Vector3d CalibrateRotation(const std::vector<Sample> &samples)
 		}
 	}
 	char buf[256];
-	snprintf(buf, sizeof buf, "Got %zd samples with %zd delta samples\n", samples.size(), deltas.size());
+	snprintf(buf, sizeof buf, "已采集 %zd 个样本，其中有效差值样本 %zd 个\n", samples.size(), deltas.size());
 	CalCtx.Log(buf);
 
 	// Kabsch algorithm
@@ -154,7 +154,7 @@ Eigen::Vector3d CalibrateRotation(const std::vector<Sample> &samples)
 
 	Eigen::Vector3d euler = rot.eulerAngles(2, 1, 0) * 180.0 / EIGEN_PI;
 
-	snprintf(buf, sizeof buf, "Calibrated rotation: yaw=%.2f pitch=%.2f roll=%.2f\n", euler[1], euler[2], euler[0]);
+	snprintf(buf, sizeof buf, "校准旋转：偏航角=%.2f 俯仰角=%.2f 翻滚角=%.2f\n", euler[1], euler[2], euler[0]);
 	CalCtx.Log(buf);
 	return euler;
 }
@@ -197,7 +197,7 @@ Eigen::Vector3d CalibrateTranslation(const std::vector<Sample> &samples)
 	auto transcm = trans * 100.0;
 
 	char buf[256];
-	snprintf(buf, sizeof buf, "Calibrated translation x=%.2f y=%.2f z=%.2f\n", transcm[0], transcm[1], transcm[2]);
+	snprintf(buf, sizeof buf, "校准平移：x=%.2f y=%.2f z=%.2f\n", transcm[0], transcm[1], transcm[2]);
 	CalCtx.Log(buf);
 	return transcm;
 }
@@ -214,15 +214,15 @@ Sample CollectSample(const CalibrationContext &ctx)
 	bool ok = true;
 	if (!reference.bPoseIsValid)
 	{
-		CalCtx.Log("Reference device is not tracking\n"); ok = false;
+		CalCtx.Log("参考设备未正在追踪\n"); ok = false;
 	}
 	if (!target.bPoseIsValid)
 	{
-		CalCtx.Log("Target device is not tracking\n"); ok = false;
+		CalCtx.Log("目标设备未正在追踪\n"); ok = false;
 	}
 	if (!ok)
 	{
-		CalCtx.Log("Aborting calibration!\n");
+		CalCtx.Log("校准中止！\n");
 		CalCtx.state = CalibrationState::None;
 		return Sample();
 	}
@@ -410,33 +410,33 @@ void CalibrationTick(double time)
 		vr::VRSystem()->GetStringTrackedDeviceProperty(ctx.targetID, vr::Prop_SerialNumber_String, targetSerial, 256);
 
 		char buf[256];
-		snprintf(buf, sizeof buf, "Reference device ID: %d, serial: %s\n", ctx.referenceID, referenceSerial);
+		snprintf(buf, sizeof buf, "参考设备 ID：%d，序列号：%s\n", ctx.referenceID, referenceSerial);
 		CalCtx.Log(buf);
-		snprintf(buf, sizeof buf, "Target device ID: %d, serial %s\n", ctx.targetID, targetSerial);
+		snprintf(buf, sizeof buf, "目标设备 ID：%d，序列号：%s\n", ctx.targetID, targetSerial);
 		CalCtx.Log(buf);
 
 		if (ctx.referenceID == -1)
 		{
-			CalCtx.Log("Missing reference device\n"); ok = false;
+			CalCtx.Log("缺少参考设备\n"); ok = false;
 		}
 		else if (!ctx.devicePoses[ctx.referenceID].bPoseIsValid)
 		{
-			CalCtx.Log("Reference device is not tracking\n"); ok = false;
+			CalCtx.Log("参考设备未正在追踪\n"); ok = false;
 		}
 
 		if (ctx.targetID == -1)
 		{
-			CalCtx.Log("Missing target device\n"); ok = false;
+			CalCtx.Log("缺少目标设备\n"); ok = false;
 		}
 		else if (!ctx.devicePoses[ctx.targetID].bPoseIsValid)
 		{
-			CalCtx.Log("Target device is not tracking\n"); ok = false;
+			CalCtx.Log("目标设备未正在追踪\n"); ok = false;
 		}
 
 		if (!ok)
 		{
 			ctx.state = CalibrationState::None;
-			CalCtx.Log("Aborting calibration!\n");
+			CalCtx.Log("校准中止！\n");
 			return;
 		}
 
@@ -444,7 +444,7 @@ void CalibrationTick(double time)
 		ctx.state = CalibrationState::Rotation;
 		ctx.wantedUpdateInterval = 0.0;
 
-		CalCtx.Log("Starting calibration...\n");
+		CalCtx.Log("开始校准...\n");
 		return;
 	}
 
@@ -486,7 +486,7 @@ void CalibrationTick(double time)
 
 			ctx.validProfile = true;
 			SaveProfile(ctx);
-			CalCtx.Log("Finished calibration, profile saved\n");
+			CalCtx.Log("校准完成，配置已保存\n");
 
 			ctx.state = CalibrationState::None;
 		}
