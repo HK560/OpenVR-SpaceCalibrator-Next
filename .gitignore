@@ -5,6 +5,10 @@ ipch
 *.aps
 *.user
 /OpenVR-SpaceCalibrator/x64/
+/OpenVR-SpaceCalibrator/OpenVR-S.*/
 /OpenVR-SpaceCalibratorDriver/x64/
+/OpenVR-SpaceCalibratorDriver/OpenVR-S.*/
 /x64/
+/build/
+/tests/build/
 /lib/boost*

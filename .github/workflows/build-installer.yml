@@ -1,0 +1,91 @@
+name: Build Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version (for example 1.4.0). Defaults to Version.h."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:REF_TYPE -eq "tag") {
+            $version = $env:REF_NAME.TrimStart("v", "V")
+          }
+          elseif ($env:INPUT_VERSION) {
+            $version = $env:INPUT_VERSION.Trim().TrimStart("v", "V")
+          }
+          else {
+            $content = Get-Content -Raw -Encoding UTF8 Version.h
+            $match = [regex]::Match($content, 'SPACECAL_VERSION_STRING\s+"([^"]+)"')
+            if (-not $match.Success) { throw "Unable to read SPACECAL_VERSION_STRING from Version.h" }
+            $version = $match.Groups[1].Value
+            if ($version -notmatch '\.') { $version += ".0.0" }
+            elseif ($version -match '^\d+\.\d+$') { $version += ".0" }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Installer version: $version"
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Cache Microsoft Visual C++ Redistributable
+        uses: actions/cache@v4
+        with:
+          path: build/cache/vc_redist.x64.exe
+          key: ${{ runner.os }}-vc-redist-17-v1
+
+      - name: Run unit and simulated integration tests
+        shell: pwsh
+        run: ./tests/run_tests.ps1
+
+      - name: Build application, driver and installer
+        shell: pwsh
+        run: ./scripts/build_installer.ps1 -Version "${{ steps.version.outputs.version }}" -SkipTests
+
+      - name: Test installer end-to-end
+        shell: pwsh
+        run: ./tests/installer_e2e.ps1 -InstallerPath "build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}
+          path: |
+            build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe
+            build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $installer = "build/installer/OpenVR-SpaceCalibrator-Setup-$env:VERSION.exe"
+          $checksum = "$installer.sha256"
+          gh release create $env:TAG_NAME $installer $checksum --title "OpenVR Space Calibrator $env:TAG_NAME" --generate-notes --verify-tag

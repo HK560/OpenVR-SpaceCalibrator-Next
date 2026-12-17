@@ -617,20 +617,22 @@ static void HandleCommandLine(LPWSTR lpCmdLine)
 			manifestPath += "\\manifest.vrmanifest";
 			std::cout << "Adding manifest path: " << manifestPath << std::endl;
 			auto vrAppErr = vr::VRApplications()->AddApplicationManifest(manifestPath.c_str());
+			int exitCode = 0;
 			if (vrAppErr != vr::VRApplicationError_None)
 			{
 				fprintf(stderr, "Failed to add manifest: %s\n", vr::VRApplications()->GetApplicationsErrorNameFromEnum(vrAppErr));
+				exitCode = 1;
 			}
 			else
 			{
 				vr::VRApplications()->SetApplicationAutoLaunch(OPENVR_APPLICATION_KEY, true);
 			}
 			vr::VR_Shutdown();
-			exit(-2);
+			exit(exitCode);
 		}
 		fprintf(stderr, "Failed to initialize OpenVR: %s\n", vr::VR_GetVRInitErrorAsEnglishDescription(vrErr));
 		vr::VR_Shutdown();
-		exit(-2);
+		exit(1);
 	}
 	else if (lstrcmp(lpCmdLine, L"-removemanifest") == 0)
 	{
