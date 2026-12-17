@@ -67,6 +67,7 @@ namespace
 		settings.referenceDeviceSerial = "REF-001";
 		settings.targetDeviceSerial = "TGT-002";
 		settings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
+		settings.language = "ja";
 
 		std::stringstream stream;
 		std::string error;
@@ -92,6 +93,7 @@ namespace
 		Check(parsedSettings.referenceDeviceSerial == "REF-001", "parsed reference serial");
 		Check(parsedSettings.targetDeviceSerial == "TGT-002", "parsed target serial");
 		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "parsed time-aligned algorithm setting");
+		Check(parsedSettings.language == "ja", "parsed language setting");
 
 		// 旧格式只有 Euler 字段。
 		const std::string legacyJson =
@@ -105,6 +107,7 @@ namespace
 		Check(std::abs(parsedProfile.rotation.dot(expectedLegacy)) > 0.999999, "legacy Euler fallback matches");
 		Check(parsedProfile.calibrationSpeed == 1, "legacy speed parsed");
 		Check(!parsedSettings.continuousCalibration, "legacy settings default off");
+		Check(parsedSettings.language == "auto", "legacy settings default language auto");
 
 		// 非法四元数回退到 Euler。
 		const std::string badQuaternionJson =
@@ -124,6 +127,7 @@ namespace
 		clearedSettings.referenceDeviceSerial = "R";
 		clearedSettings.targetDeviceSerial = "T";
 		clearedSettings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
+		clearedSettings.language = "zh-TW";
 		std::stringstream clearedStream;
 		Check(SerializeProfiles(cleared, clearedSettings, clearedStream, &error), "serialize cleared settings-only");
 		std::stringstream clearedInput(clearedStream.str());
@@ -131,6 +135,20 @@ namespace
 		Check(!parsedProfile.valid, "settings-only has no valid profile");
 		Check(parsedSettings.referenceDeviceSerial == "R" && parsedSettings.targetDeviceSerial == "T", "settings-only keeps serials");
 		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "settings-only keeps selected algorithm");
+		Check(parsedSettings.language == "zh-TW", "settings-only keeps language preference");
+
+		// 非法 language 值回退 auto，欧洲语言可正确往返。
+		const std::string badLangJson =
+			"[{\"type\":\"settings\",\"continuous_calibration\":false,\"language\":\"xx-INVALID\"}]";
+		std::stringstream badLangInput(badLangJson);
+		Check(DeserializeProfiles(badLangInput, parsedProfile, parsedSettings, &error), "invalid language parses safely");
+		Check(parsedSettings.language == "auto", "invalid language falls back to auto");
+
+		const std::string ruLangJson =
+			"[{\"type\":\"settings\",\"continuous_calibration\":false,\"language\":\"ru-RU\"}]";
+		std::stringstream ruLangInput(ruLangJson);
+		Check(DeserializeProfiles(ruLangInput, parsedProfile, parsedSettings, &error), "Russian language parses");
+		Check(parsedSettings.language == "ru", "ru-RU normalizes to ru on load");
 
 		// 损坏 JSON 不崩溃。
 		std::stringstream corruptInput("{not json");

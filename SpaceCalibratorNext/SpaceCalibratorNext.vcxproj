@@ -98,6 +98,7 @@
     <ClInclude Include="ContinuousCalibration.h" />
     <ClInclude Include="EmbeddedFiles.h" />
     <ClInclude Include="IPCClient.h" />
+    <ClInclude Include="Localization.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="targetver.h" />
     <ClInclude Include="UIStyle.h" />
@@ -146,6 +147,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="IPCClient.cpp" />
+    <ClCompile Include="Localization.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="SpaceCalibratorNext.cpp" />
     <ClCompile Include="UIStyle.cpp" />
     <ClCompile Include="stdafx.cpp">

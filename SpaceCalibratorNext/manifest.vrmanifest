@@ -14,6 +14,42 @@
 			"zh_cn": {
 				"name": "Space Calibrator Next",
 				"description": "Space Calibrator Next 空间校准面板（fork 自 pushrax/OpenVR-SpaceCalibrator）"
+			},
+			"zh_tw": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next 空間校準面板（fork 自 pushrax/OpenVR-SpaceCalibrator）"
+			},
+			"ja_jp": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next ダッシュボードオーバーレイ（pushrax/OpenVR-SpaceCalibrator 派生）"
+			},
+			"ko_kr": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next 대시보드 오버레이 (pushrax/OpenVR-SpaceCalibrator 포크)"
+			},
+			"es_es": {
+				"name": "Space Calibrator Next",
+				"description": "Superposición de calibración espacial Space Calibrator Next (fork de pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"fr_fr": {
+				"name": "Space Calibrator Next",
+				"description": "Overlay de calibration spatiale Space Calibrator Next (fork de pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"de_de": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next Raumkalibrierungs-Overlay (Fork von pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"ru_ru": {
+				"name": "Space Calibrator Next",
+				"description": "Оверлей калибровки пространства Space Calibrator Next (форк pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"pt_br": {
+				"name": "Space Calibrator Next",
+				"description": "Sobreposição de calibração espacial Space Calibrator Next (fork de pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"it_it": {
+				"name": "Space Calibrator Next",
+				"description": "Overlay di calibrazione spaziale Space Calibrator Next (fork di pushrax/OpenVR-SpaceCalibrator)"
 			}
 		}
 	}]

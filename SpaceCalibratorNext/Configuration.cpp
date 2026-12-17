@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Configuration.h"
 #include "CalibrationProfile.h"
+#include "Localization.h"
 
 #include <cstring>
 #include <fstream>
@@ -44,6 +45,7 @@ namespace
 		settings.referenceDeviceSerial = ctx.continuousReferenceSerial;
 		settings.targetDeviceSerial = ctx.continuousTargetSerial;
 		settings.calibrationAlgorithm = ctx.calibrationAlgorithm;
+		settings.language = NormalizeLanguagePreference(ctx.languagePreference);
 		return settings;
 	}
 
@@ -53,6 +55,8 @@ namespace
 		ctx.continuousReferenceSerial = settings.referenceDeviceSerial;
 		ctx.continuousTargetSerial = settings.targetDeviceSerial;
 		ctx.calibrationAlgorithm = settings.calibrationAlgorithm;
+		ctx.languagePreference = NormalizeLanguagePreference(settings.language);
+		SetLanguagePreference(ctx.languagePreference);
 	}
 
 	void ApplyProfile(CalibrationContext &ctx, const CalibrationProfileData &data)
@@ -196,4 +200,18 @@ void SaveProfile(CalibrationContext &ctx)
 		return;
 	}
 	WriteRegistryKey(stream.str());
+}
+
+std::string LoadSavedLanguagePreference()
+{
+	const std::string str = ReadRegistryKey();
+	if (str.empty())
+		return "auto";
+
+	CalibrationProfileData profile;
+	CalibrationProfileSettings settings;
+	std::stringstream stream(str);
+	if (!DeserializeProfiles(stream, profile, settings))
+		return "auto";
+	return NormalizeLanguagePreference(settings.language);
 }

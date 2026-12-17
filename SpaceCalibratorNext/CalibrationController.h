@@ -224,6 +224,7 @@ struct CalibrationRuntimeState
 	};
 	Speed calibrationSpeed = FAST;
 	CalibrationAlgorithm calibrationAlgorithm = CalibrationAlgorithm::Original;
+	std::string languagePreference = "auto";
 
 	CalibrationSession session;
 	ContinuousCalibration continuous;

@@ -58,10 +58,19 @@ $mathSources = @(
 )
 Build-And-Run "calibration_math_tests.exe" $mathSources
 
+if (Test-Path "SpaceCalibratorNext\Localization.cpp") {
+    $localizationSources = @(
+        "SpaceCalibratorNext\Localization.cpp",
+        "tests\localization_tests.cpp"
+    )
+    Build-And-Run "localization_tests.exe" $localizationSources
+}
+
 if (Test-Path "SpaceCalibratorNext\CalibrationProfile.cpp") {
     $featureSources = @(
         "SpaceCalibratorNext\CalibrationMath.cpp",
         "SpaceCalibratorNext\TemporalAlignment.cpp",
+        "SpaceCalibratorNext\Localization.cpp",
         "SpaceCalibratorNext\CalibrationProfile.cpp",
         "SpaceCalibratorNext\CalibrationSession.cpp",
         "SpaceCalibratorNext\ContinuousCalibration.cpp",
@@ -74,6 +83,7 @@ if (Test-Path "SpaceCalibratorNext\CalibrationController.cpp") {
     $integrationSources = @(
         "SpaceCalibratorNext\CalibrationMath.cpp",
         "SpaceCalibratorNext\TemporalAlignment.cpp",
+        "SpaceCalibratorNext\Localization.cpp",
         "SpaceCalibratorNext\CalibrationProfile.cpp",
         "SpaceCalibratorNext\CalibrationSession.cpp",
         "SpaceCalibratorNext\ContinuousCalibration.cpp",

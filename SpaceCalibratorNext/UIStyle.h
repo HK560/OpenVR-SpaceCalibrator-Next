@@ -2,6 +2,7 @@
 
 #include <imgui/imgui.h>
 #include "CalibrationController.h"
+#include "Localization.h"
 
 // 界面三档字体指针集合
 struct UIFonts
@@ -40,10 +41,23 @@ namespace UIColors
 }
 
 // 字体加载与扁平主题应用
-const ImWchar *GetCommonUIGlyphRanges(ImFontAtlas *fonts);
-const ImWchar *GetCompactUIGlyphRanges(ImFontAtlas *fonts);
-void LoadUIFonts(ImFontAtlas *fonts, const char *cjkFontPath);
+void LoadUIFonts(ImFontAtlas *fonts, Language language);
 void ApplyFlatTheme();
+
+// 文本截断与极简地球图标绘制
+void DrawTruncatedText(
+	ImDrawList *drawList,
+	ImFont *font,
+	float fontSize,
+	const ImVec2 &pos,
+	ImU32 color,
+	const char *text,
+	float maxWidth);
+void DrawGlobeIcon(
+	ImDrawList *drawList,
+	const ImVec2 &center,
+	float size,
+	ImU32 color);
 
 // 扁平设备图标类型
 enum class UIDeviceIconType

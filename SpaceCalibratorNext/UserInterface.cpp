@@ -3,6 +3,7 @@
 #include "UIStyle.h"
 #include "Calibration.h"
 #include "Configuration.h"
+#include "Localization.h"
 #include "../Version.h"
 
 #include <algorithm>
@@ -49,6 +50,8 @@ namespace
 		ContinuousRunning = 7,
 		ContinuousWarning = 8
 	};
+
+	const char *kCalibrationModalId = "CalibrationProgressModal";
 
 	const ImGuiWindowFlags kBareWindowFlags =
 		ImGuiWindowFlags_NoTitleBar |
@@ -307,16 +310,16 @@ namespace
 				CalCtx.liveTelemetry.angularSpeedDegPerSec = 58.0;
 				CalCtx.liveTelemetry.speedState = CalibrationSpeedState::Good;
 				CalCtx.liveTelemetry.guidance = CalibrationGuidance::CollectingSamples;
-				CalCtx.liveTelemetry.guidanceTitle = "动作节奏良好";
-				CalCtx.liveTelemetry.guidanceDetail = "请保持缓慢匀速、多方向画 8 字";
+				CalCtx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceGoodTitle);
+				CalCtx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceGoodDetail);
 			}
 			else if (preset == PreviewPreset::CalibratingTooFast)
 			{
 				CalCtx.liveTelemetry.angularSpeedDegPerSec = 205.0;
 				CalCtx.liveTelemetry.speedState = CalibrationSpeedState::TooFast;
 				CalCtx.liveTelemetry.guidance = CalibrationGuidance::MoveTooFast;
-				CalCtx.liveTelemetry.guidanceTitle = "动作过快，请放慢速度";
-				CalCtx.liveTelemetry.guidanceDetail = "速度过快会放大追踪延迟误差，请平稳缓慢转动";
+				CalCtx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceTooFastTitle);
+				CalCtx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceTooFastDetail);
 			}
 			else if (preset == PreviewPreset::CalibratingNeedAngles)
 			{
@@ -325,8 +328,8 @@ namespace
 				CalCtx.liveTelemetry.angularSpeedDegPerSec = 46.0;
 				CalCtx.liveTelemetry.speedState = CalibrationSpeedState::Good;
 				CalCtx.liveTelemetry.guidance = CalibrationGuidance::NeedMoreAngles;
-				CalCtx.liveTelemetry.guidanceTitle = "转动方向较单一，请多方向转动";
-				CalCtx.liveTelemetry.guidanceDetail = "不要只在同一平面画圈，请加入倾斜与翻转动作";
+				CalCtx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceSingleAxisTitle);
+				CalCtx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceSingleAxisDetail);
 			}
 			else
 			{
@@ -334,10 +337,10 @@ namespace
 				CalCtx.liveTelemetry.angularSpeedDegPerSec = 0.0;
 				CalCtx.liveTelemetry.speedState = CalibrationSpeedState::Idle;
 				CalCtx.liveTelemetry.guidance = CalibrationGuidance::TrackingLost;
-				CalCtx.liveTelemetry.guidanceTitle = "目标设备丢失追踪";
-				CalCtx.liveTelemetry.guidanceDetail = "请确保设备处于追踪视野内，等待恢复";
+				CalCtx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceTrackingLostTargetTitle);
+				CalCtx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceTrackingLostDetail);
 			}
-			CalCtx.Log("正在收集校准样本...\n");
+			CalCtx.Log(Tr(TextId::LogCollectingSamples));
 			break;
 		}
 
@@ -358,9 +361,9 @@ namespace
 			CalCtx.liveTelemetry.referenceTracking = true;
 			CalCtx.liveTelemetry.targetTracking = true;
 			CalCtx.liveTelemetry.guidance = CalibrationGuidance::Succeeded;
-			CalCtx.liveTelemetry.guidanceTitle = "校准完成";
-			CalCtx.liveTelemetry.guidanceDetail = "配置已生效并保存";
-			CalCtx.Log("校准求解完成，配置已生效并保存\n");
+			CalCtx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceSucceededTitle);
+			CalCtx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceSucceededDetail);
+			CalCtx.Log(Tr(TextId::LogCalibrationSaved));
 			break;
 
 		case PreviewPreset::ContinuousRunning:
@@ -395,7 +398,7 @@ namespace
 			if (preset == PreviewPreset::ContinuousRunning)
 			{
 				CalCtx.continuousActive = true;
-				CalCtx.continuousStatusMessage = "连续校准：已平滑更新";
+				CalCtx.continuousStatusMessage = Tr(TextId::ContStatusUpdated);
 				ct.active = true;
 				ct.paused = false;
 				ct.referenceTracking = true;
@@ -404,18 +407,18 @@ namespace
 				ct.lastSolveStatus = ContinuousSolveStatus::Updated;
 				ct.lastDeltaRotDeg = 0.062;
 				ct.lastDeltaPosMm = 1.45;
-				ct.AppendLog(0.0, ContinuousLiveTelemetry::LogEntry::Info, "已进入持续校准模式，等待设备连接与采集...");
-				ct.AppendLog(1.0, ContinuousLiveTelemetry::LogEntry::Info, "持续校准已启动，开始采集滑动窗口样本");
-				ct.AppendLog(18.0, ContinuousLiveTelemetry::LogEntry::Success, "平滑更新：Δ旋转 0.145°，Δ位移 3.12 mm（残差 0.098° / 1.54 mm，内点 46/48）");
-				ct.AppendLog(24.0, ContinuousLiveTelemetry::LogEntry::Info, "已自动保存平滑修正后的空间配置");
-				ct.AppendLog(92.0, ContinuousLiveTelemetry::LogEntry::Success, "平滑更新：Δ旋转 0.088°，Δ位移 2.04 mm（残差 0.091° / 1.41 mm，内点 51/52）");
-				ct.AppendLog(188.0, ContinuousLiveTelemetry::LogEntry::Success, "平滑更新：Δ旋转 0.062°，Δ位移 1.45 mm（残差 0.084° / 1.32 mm，内点 54/56）");
-				ct.AppendLog(193.0, ContinuousLiveTelemetry::LogEntry::Info, "已自动保存平滑修正后的空间配置");
+				ct.AppendLog(0.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogEntered));
+				ct.AppendLog(1.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogStarted));
+				ct.AppendLog(18.0, ContinuousLiveTelemetry::LogEntry::Success, TrFormat(TextId::ContLogUpdatedFmt, 0.145, 3.12, 0.098, 1.54, 46, 48));
+				ct.AppendLog(24.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogPersisted));
+				ct.AppendLog(92.0, ContinuousLiveTelemetry::LogEntry::Success, TrFormat(TextId::ContLogUpdatedFmt, 0.088, 2.04, 0.091, 1.41, 51, 52));
+				ct.AppendLog(188.0, ContinuousLiveTelemetry::LogEntry::Success, TrFormat(TextId::ContLogUpdatedFmt, 0.062, 1.45, 0.084, 1.32, 54, 56));
+				ct.AppendLog(193.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogPersisted));
 			}
 			else
 			{
 				CalCtx.continuousActive = false;
-				CalCtx.continuousStatusMessage = "连续校准：检测到突变，已拒绝更新";
+				CalCtx.continuousStatusMessage = Tr(TextId::ContStatusRejected);
 				ct.active = true;
 				ct.paused = false;
 				ct.referenceTracking = true;
@@ -424,12 +427,12 @@ namespace
 				ct.lastSolveStatus = ContinuousSolveStatus::RejectedLargeIncrement;
 				ct.lastDeltaRotDeg = 7.420;
 				ct.lastDeltaPosMm = 68.50;
-				ct.AppendLog(0.0, ContinuousLiveTelemetry::LogEntry::Info, "已进入持续校准模式，等待设备连接与采集...");
-				ct.AppendLog(1.0, ContinuousLiveTelemetry::LogEntry::Info, "持续校准已启动，开始采集滑动窗口样本");
-				ct.AppendLog(45.0, ContinuousLiveTelemetry::LogEntry::Success, "平滑更新：Δ旋转 0.112°，Δ位移 2.40 mm（残差 0.095° / 1.48 mm，内点 49/50）");
-				ct.AppendLog(132.0, ContinuousLiveTelemetry::LogEntry::Warning, "滑窗样本方向覆盖或质量不足，保持当前校准");
-				ct.AppendLog(186.0, ContinuousLiveTelemetry::LogEntry::Warning, "检测到较大跳变（Δ旋转 7.42°，Δ位移 68.5 mm），已拒绝本次更新");
-				ct.AppendLog(192.0, ContinuousLiveTelemetry::LogEntry::Warning, "目标设备当前未处于追踪视野，暂停新增采样");
+				ct.AppendLog(0.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogEntered));
+				ct.AppendLog(1.0, ContinuousLiveTelemetry::LogEntry::Info, Tr(TextId::ContLogStarted));
+				ct.AppendLog(45.0, ContinuousLiveTelemetry::LogEntry::Success, TrFormat(TextId::ContLogUpdatedFmt, 0.112, 2.40, 0.095, 1.48, 49, 50));
+				ct.AppendLog(132.0, ContinuousLiveTelemetry::LogEntry::Warning, Tr(TextId::ContLogInvalid));
+				ct.AppendLog(186.0, ContinuousLiveTelemetry::LogEntry::Warning, TrFormat(TextId::ContLogRejectedFmt, 7.42, 68.5));
+				ct.AppendLog(192.0, ContinuousLiveTelemetry::LogEntry::Warning, Tr(TextId::ContLogPreviewTargetLost));
 			}
 			break;
 		}
@@ -479,14 +482,14 @@ namespace
 		switch (state)
 		{
 		case CalibrationSpeedState::Good:
-			return "理想";
+			return Tr(TextId::SpeedStateGood);
 		case CalibrationSpeedState::TooFast:
-			return "过快";
+			return Tr(TextId::SpeedStateTooFast);
 		case CalibrationSpeedState::TooSlow:
-			return "过慢";
+			return Tr(TextId::SpeedStateTooSlow);
 		case CalibrationSpeedState::Idle:
 		default:
-			return "待机";
+			return Tr(TextId::SpeedStateIdle);
 		}
 	}
 
@@ -573,11 +576,127 @@ namespace
 		return clicked;
 	}
 
-	void BuildTopBar()
+	void DrawLanguageSelector(bool previewMode, float rightEdgeX, float topY)
+	{
+		UIFonts &fonts = GetUIFonts();
+		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const float fontSize = smallFont->FontSize;
+
+		const std::string &currentPref = GetLanguagePreference();
+		const std::string previewText = (currentPref == "auto")
+			? TrFormat(TextId::LangAutoOption, LanguageNativeName(GetDetectedSystemLanguage()))
+			: std::string(LanguageNativeName(GetActiveLanguage()));
+
+		const ImVec2 textSz = smallFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, previewText.c_str());
+		const float height = 30.0f;
+		const float padLeft = 10.0f;
+		const float iconSize = 14.0f;
+		const float iconGap = 7.0f;
+		const float arrowReserve = 22.0f;
+		const float buttonWidth = (std::min)(210.0f, (std::max)(130.0f, padLeft + iconSize + iconGap + textSz.x + arrowReserve));
+
+		ImGui::SetCursorPos(ImVec2(rightEdgeX - buttonWidth, topY));
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		const bool clicked = ImGui::InvisibleButton("##LanguageSelectorBtn", ImVec2(buttonWidth, height));
+		const bool hovered = ImGui::IsItemHovered();
+		const bool popupOpen = ImGui::IsPopupOpen("##LanguageSelectorPopup");
+
+		ImDrawList *drawList = ImGui::GetWindowDrawList();
+		const ImVec4 bgCol = (hovered || popupOpen) ? UIColors::ControlHover : UIColors::SurfaceBg;
+		drawList->AddRectFilled(
+			pos,
+			ImVec2(pos.x + buttonWidth, pos.y + height),
+			ImGui::GetColorU32(bgCol),
+			15.0f);
+
+		const ImVec2 iconCenter(pos.x + padLeft + iconSize * 0.5f, pos.y + height * 0.5f);
+		DrawGlobeIcon(
+			drawList,
+			iconCenter,
+			iconSize,
+			ImGui::GetColorU32(popupOpen ? UIColors::Accent : UIColors::TextSecondary));
+
+		const float textX = pos.x + padLeft + iconSize + iconGap;
+		const float textMaxW = (std::max)(32.0f, buttonWidth - padLeft - iconSize - iconGap - arrowReserve);
+		DrawTruncatedText(
+			drawList,
+			smallFont,
+			fontSize,
+			ImVec2(textX, pos.y + (height - textSz.y) * 0.5f),
+			ImGui::GetColorU32(UIColors::TextPrimary),
+			previewText.c_str(),
+			textMaxW);
+
+		// 右侧极简下三角箭头
+		const float arrowX = pos.x + buttonWidth - 14.0f;
+		const float arrowY = pos.y + height * 0.5f - 2.0f;
+		drawList->AddTriangleFilled(
+			ImVec2(arrowX - 3.5f, arrowY),
+			ImVec2(arrowX + 3.5f, arrowY),
+			ImVec2(arrowX, arrowY + 4.5f),
+			ImGui::GetColorU32(UIColors::TextSecondary));
+
+		if (clicked)
+			ImGui::OpenPopup("##LanguageSelectorPopup");
+
+		struct LangOption
+		{
+			const char *code;
+			std::string label;
+		};
+		std::vector<LangOption> options;
+		options.reserve(1 + static_cast<size_t>(Language::Count));
+		options.push_back({ "auto", TrFormat(TextId::LangAutoOption, LanguageNativeName(GetDetectedSystemLanguage())) });
+		for (size_t i = 0; i < static_cast<size_t>(Language::Count); ++i)
+		{
+			const Language lang = static_cast<Language>(i);
+			options.push_back({ LanguageCode(lang), LanguageNativeName(lang) });
+		}
+
+		float maxOptionWidth = 180.0f;
+		for (size_t i = 0; i < options.size(); ++i)
+		{
+			const ImVec2 optSz = smallFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, options[i].label.c_str());
+			maxOptionWidth = (std::max)(maxOptionWidth, optSz.x + 16.0f);
+		}
+		const float popupPadding = 16.0f;
+		const float popupRightLimit = ImGui::GetIO().DisplaySize.x - 16.0f;
+		const float popupX = (std::min)(pos.x, popupRightLimit - (maxOptionWidth + popupPadding));
+
+		ImGui::SetNextWindowPos(ImVec2(popupX, pos.y + height + 4.0f), ImGuiSetCond_Always);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+		if (fonts.small) ImGui::PushFont(fonts.small);
+		if (ImGui::BeginPopup("##LanguageSelectorPopup"))
+		{
+			for (size_t i = 0; i < options.size(); ++i)
+			{
+				const bool isSelected = (currentPref == options[i].code);
+				if (ImGui::Selectable(options[i].label.c_str(), isSelected, 0, ImVec2(maxOptionWidth, 0.0f)))
+				{
+					if (currentPref != options[i].code)
+					{
+						CalCtx.languagePreference = options[i].code;
+						SetLanguagePreference(options[i].code);
+						if (previewMode)
+							ApplyPreviewPreset(g_previewPreset);
+						else
+							SaveProfile(CalCtx);
+					}
+				}
+				if (isSelected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndPopup();
+		}
+		if (fonts.small) ImGui::PopFont();
+		ImGui::PopStyleVar();
+	}
+
+	void BuildTopBar(bool previewMode)
 	{
 		UIFonts &fonts = GetUIFonts();
 
-		if (DrawNavTab("##TabCalibration", "空间校准", g_activeTab == MainTab::Calibration))
+		if (DrawNavTab("##TabCalibration", Tr(TextId::TabCalibration), g_activeTab == MainTab::Calibration))
 		{
 			if (g_activeTab != MainTab::Calibration)
 			{
@@ -586,42 +705,45 @@ namespace
 			}
 		}
 		ImGui::SameLine(0.0f, 8.0f);
-		if (DrawNavTab("##TabAdvanced", "高级与边界", g_activeTab == MainTab::Advanced))
+		if (DrawNavTab("##TabAdvanced", Tr(TextId::TabAdvanced), g_activeTab == MainTab::Advanced))
 		{
 			g_activeTab = MainTab::Advanced;
 		}
 
-		// 右侧单一状态徽标
-		const char *badgeText = "未校准";
+		// 右侧状态徽标
+		const char *badgeText = Tr(TextId::StatusUncalibrated);
 		ImVec4 badgeColor = UIColors::TextDisabled;
 		if (CalCtx.state == CalibrationState::Begin || CalCtx.state == CalibrationState::Collecting)
 		{
-			badgeText = "正在校准";
+			badgeText = Tr(TextId::StatusCalibrating);
 			badgeColor = UIColors::Accent;
 		}
 		else if (CalCtx.validProfile && !CalCtx.enabled)
 		{
-			badgeText = "参考头显未连接";
+			badgeText = Tr(TextId::StatusRefHmdMissing);
 			badgeColor = UIColors::Danger;
 		}
 		else if (CalCtx.continuousCalibration && CalCtx.continuousActive)
 		{
-			badgeText = "连续校准中";
+			badgeText = Tr(TextId::StatusContinuousActive);
 			badgeColor = UIColors::Success;
 		}
 		else if (CalCtx.validProfile)
 		{
-			badgeText = "校准已生效";
+			badgeText = Tr(TextId::StatusCalibrated);
 			badgeColor = UIColors::Success;
 		}
 
 		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
 		const ImVec2 badgeTextSz = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, badgeText);
 		const float badgeWidth = 24.0f + 9.0f + 8.0f + badgeTextSz.x;
-		const float rightX = ImGui::GetWindowContentRegionMax().x - badgeWidth;
+		const float badgeX = ImGui::GetWindowContentRegionMax().x - badgeWidth;
 		ImGui::SameLine();
-		ImGui::SetCursorPosX(rightX);
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
+		const float topBadgeY = ImGui::GetCursorPosY() + 5.0f;
+
+		DrawLanguageSelector(previewMode, badgeX - 12.0f, topBadgeY);
+
+		ImGui::SetCursorPos(ImVec2(badgeX, topBadgeY));
 		DrawStatusBadge(badgeText, badgeColor);
 
 		// 极细分割线
@@ -684,15 +806,15 @@ namespace
 		const float startX = ImGui::GetCursorPosX();
 
 		// 标签行
-		DrawSectionCaption("参考空间（基准不动）");
+		DrawSectionCaption(Tr(TextId::RefSpaceCaption));
 		ImGui::SameLine(startX + colWidth + gap);
-		DrawSectionCaption("目标空间（将被校准）");
+		DrawSectionCaption(Tr(TextId::TargetSpaceCaption));
 
 		// 下拉框行
 		ImGui::PushItemWidth(colWidth);
 		const char *refPreview = (currentReferenceSystem >= 0 && currentReferenceSystem < static_cast<int>(referenceSystems.size()))
 			? referenceSystems[currentReferenceSystem]
-			: "选择参考空间";
+			: Tr(TextId::SelectRefSpace);
 		if (ImGui::BeginCombo("##ReferenceTrackingSystem", refPreview))
 		{
 			for (int i = 0; i < static_cast<int>(referenceSystems.size()); ++i)
@@ -713,7 +835,7 @@ namespace
 		ImGui::SameLine(startX + colWidth + gap);
 		const char *tgtPreview = !targetSystems.empty()
 			? targetSystems[currentTargetSystem]
-			: "未检测到第二个追踪空间";
+			: Tr(TextId::NoSecondTrackingSpace);
 		if (ImGui::BeginCombo("##TargetTrackingSystem", tgtPreview))
 		{
 			for (int i = 0; i < static_cast<int>(targetSystems.size()); ++i)
@@ -810,7 +932,7 @@ namespace
 			if (fonts.small) ImGui::PushFont(fonts.small);
 			ImGui::Dummy(ImVec2(0.0f, height * 0.35f));
 			ImGui::SetCursorPosX(18.0f);
-			ImGui::TextColored(UIColors::TextDisabled, "当前空间暂无可用设备");
+			ImGui::TextColored(UIColors::TextDisabled, "%s", Tr(TextId::NoDevicesInSpace));
 			if (fonts.small) ImGui::PopFont();
 		}
 
@@ -838,10 +960,10 @@ namespace
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f, 24.0f));
 			ImGui::BeginChild("NoDevicesCard", ImVec2(leftWidth, totalHeight), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
-			ImGui::TextColored(UIColors::TextPrimary, "未检测到被追踪设备");
+			ImGui::TextColored(UIColors::TextPrimary, "%s", Tr(TextId::NoTrackedDevicesTitle));
 			if (fonts.heading) ImGui::PopFont();
 			ImGui::Dummy(ImVec2(0.0f, 8.0f));
-			ImGui::TextWrapped("请先开启头显、手柄或追踪器，并确认 SteamVR 正常识别设备。");
+			ImGui::TextWrapped("%s", Tr(TextId::NoTrackedDevicesDesc));
 			ImGui::EndChild();
 			ImGui::PopStyleVar();
 		}
@@ -885,7 +1007,7 @@ namespace
 
 			const bool canIdentify = (selectedRefDevice != -1 || selectedCalDevice != -1);
 			const bool identifying = (g_identifyEndTime > now);
-			const char *identifyLabel = identifying ? "正在识别设备..." : "识别所选设备（振动 / 闪烁）";
+			const char *identifyLabel = identifying ? Tr(TextId::IdentifyingButton) : Tr(TextId::IdentifyButton);
 			if (!canIdentify)
 			{
 				ImGui::PushStyleColor(ImGuiCol_Button, UIColors::ControlBg);
@@ -908,18 +1030,25 @@ namespace
 
 		// 1. 核心设置卡（采样速度 + 校准算法 + 连续校准开关）
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
-		ImGui::BeginChild("CalibrationConfigPanel", ImVec2(rightWidth, 276.0f), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+		ImGui::BeginChild("CalibrationConfigPanel", ImVec2(rightWidth, 292.0f), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 		const float innerW = ImGui::GetContentRegionAvailWidth();
 
-		DrawSectionCaption("采样速度");
-		const char *speedLabels[3] = { "快速", "慢速", "极慢" };
+		DrawSectionCaption(Tr(TextId::SampleSpeedCaption));
+		const char *speedLabels[3] = {
+			Tr(TextId::SpeedFast),
+			Tr(TextId::SpeedSlow),
+			Tr(TextId::SpeedVerySlow)
+		};
 		int speedIdx = static_cast<int>(CalCtx.calibrationSpeed);
 		if (DrawSegmentedControl("##SpeedSeg", speedLabels, 3, &speedIdx, innerW, 38.0f))
 			CalCtx.calibrationSpeed = static_cast<CalibrationContext::Speed>(speedIdx);
 
 		ImGui::Dummy(ImVec2(0.0f, 4.0f));
-		DrawSectionCaption("校准算法");
-		const char *algoLabels[2] = { "标准算法", "时间对齐（抗延迟）" };
+		DrawSectionCaption(Tr(TextId::AlgorithmCaption));
+		const char *algoLabels[2] = {
+			Tr(TextId::AlgoStandard),
+			Tr(TextId::AlgoTimeAligned)
+		};
 		int algoIdx = (CalCtx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned) ? 1 : 0;
 		if (DrawSegmentedControl("##AlgoSeg", algoLabels, 2, &algoIdx, innerW, 38.0f))
 		{
@@ -934,7 +1063,7 @@ namespace
 		const float switchY = ImGui::GetCursorPosY();
 		ImGui::TextColored(
 			CalCtx.validProfile ? UIColors::TextPrimary : UIColors::TextDisabled,
-			"持续校准");
+			"%s", Tr(TextId::ContinuousCalibrationTitle));
 		ImGui::SameLine();
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
 		ImGui::SetCursorPosY(switchY + 2.0f);
@@ -945,12 +1074,21 @@ namespace
 			g_continuousModeSelected = contSelected;
 
 		if (fonts.small) ImGui::PushFont(fonts.small);
+		ImVec4 hintColor = UIColors::TextSecondary;
+		const char *hintText = Tr(TextId::ContinuousHintDefault);
 		if (!CalCtx.validProfile)
-			ImGui::TextColored(UIColors::TextDisabled, "完成一次校准后可启用（需将目标固定在参考设备上）");
+		{
+			hintColor = UIColors::TextDisabled;
+			hintText = Tr(TextId::ContinuousHintNeedProfile);
+		}
 		else if (g_continuousModeSelected)
-			ImGui::TextColored(UIColors::Accent, "已选定：点击下方“开始持续校准”进入独立监控界面");
-		else
-			ImGui::TextColored(UIColors::TextSecondary, "勾选后点击下方按钮，将进入后台持续漂移精修模式");
+		{
+			hintColor = UIColors::Accent;
+			hintText = Tr(TextId::ContinuousHintSelected);
+		}
+		ImGui::PushStyleColor(ImGuiCol_Text, hintColor);
+		ImGui::TextWrapped("%s", hintText);
+		ImGui::PopStyleColor();
 		if (fonts.small) ImGui::PopFont();
 
 		ImGui::EndChild();
@@ -966,8 +1104,8 @@ namespace
 
 		const bool startContinuousMode = CalCtx.validProfile && g_continuousModeSelected;
 		const char *ctaLabel = (CalCtx.state == CalibrationState::Begin || CalCtx.state == CalibrationState::Collecting)
-			? "正在校准..."
-			: (startContinuousMode ? "开始持续校准" : "开始空间校准");
+			? Tr(TextId::BtnCalibrating)
+			: (startContinuousMode ? Tr(TextId::BtnStartContinuous) : Tr(TextId::BtnStartCalibration));
 		if (DrawPrimaryButton(ctaLabel, rightWidth, 52.0f, !readyToCalibrate))
 		{
 			if (startContinuousMode)
@@ -997,7 +1135,7 @@ namespace
 		if (!readyToCalibrate)
 		{
 			if (fonts.small) ImGui::PushFont(fonts.small);
-			ImGui::TextColored(UIColors::TextSecondary, "请先确保两个追踪空间均已连接并选中设备");
+			ImGui::TextColored(UIColors::TextSecondary, "%s", Tr(TextId::ReadyHintSelectDevices));
 			if (fonts.small) ImGui::PopFont();
 		}
 
@@ -1011,20 +1149,20 @@ namespace
 				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
 				ImGui::BeginChild("QualitySummaryCard", ImVec2(rightWidth, remainH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 
-				DrawSectionCaption("上次校准质量");
+				DrawSectionCaption(Tr(TextId::LastQualityCaption));
 				ImGui::Dummy(ImVec2(0.0f, 2.0f));
 
 				ImGui::Columns(3, "QualityCols", false);
 				if (fonts.heading) ImGui::PushFont(fonts.heading);
 				ImGui::TextColored(UIColors::Success, "%.3f°", CalCtx.lastQuality.rotationRmsDeg);
 				if (fonts.heading) ImGui::PopFont();
-				DrawSectionCaption("旋转残差");
+				DrawSectionCaption(Tr(TextId::MetricRotationRms));
 				ImGui::NextColumn();
 
 				if (fonts.heading) ImGui::PushFont(fonts.heading);
 				ImGui::TextColored(UIColors::Success, "%.2f mm", CalCtx.lastQuality.positionRmsMm);
 				if (fonts.heading) ImGui::PopFont();
-				DrawSectionCaption("位置残差");
+				DrawSectionCaption(Tr(TextId::MetricPositionRms));
 				ImGui::NextColumn();
 
 				const int inlierPct = CalCtx.lastQuality.inputCount > 0
@@ -1033,7 +1171,7 @@ namespace
 				if (fonts.heading) ImGui::PushFont(fonts.heading);
 				ImGui::TextColored(UIColors::TextPrimary, "%d%%", inlierPct);
 				if (fonts.heading) ImGui::PopFont();
-				DrawSectionCaption("内点比例");
+				DrawSectionCaption(Tr(TextId::MetricInlierRatio));
 				ImGui::Columns(1);
 
 				if (CalCtx.lastQuality.temporalAligned)
@@ -1041,9 +1179,19 @@ namespace
 					ImGui::Dummy(ImVec2(0.0f, 2.0f));
 					if (fonts.small) ImGui::PushFont(fonts.small);
 					if (CalCtx.lastQuality.estimatedTimeOffsetMs >= 0.0)
-						ImGui::TextColored(UIColors::Accent, "时间对齐：目标延迟 %.1f ms 已校正", CalCtx.lastQuality.estimatedTimeOffsetMs);
+					{
+						ImGui::TextColored(
+							UIColors::Accent,
+							"%s",
+							TrFormat(TextId::TimeAlignedDelayCorrected, CalCtx.lastQuality.estimatedTimeOffsetMs).c_str());
+					}
 					else
-						ImGui::TextColored(UIColors::Accent, "时间对齐：目标超前 %.1f ms 已校正", std::abs(CalCtx.lastQuality.estimatedTimeOffsetMs));
+					{
+						ImGui::TextColored(
+							UIColors::Accent,
+							"%s",
+							TrFormat(TextId::TimeAlignedLeadCorrected, std::abs(CalCtx.lastQuality.estimatedTimeOffsetMs)).c_str());
+					}
 					if (fonts.small) ImGui::PopFont();
 				}
 
@@ -1054,9 +1202,11 @@ namespace
 			{
 				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
 				ImGui::BeginChild("FailureSummaryCard", ImVec2(rightWidth, remainH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
-				DrawSectionCaption("上次校准失败");
+				DrawSectionCaption(Tr(TextId::LastFailureCaption));
 				ImGui::Dummy(ImVec2(0.0f, 4.0f));
-				ImGui::TextColored(UIColors::Danger, "%s", CalCtx.lastFailureReason.c_str());
+				ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Danger);
+				ImGui::TextWrapped("%s", CalCtx.lastFailureReason.c_str());
+				ImGui::PopStyleColor();
 				ImGui::EndChild();
 				ImGui::PopStyleVar();
 			}
@@ -1084,14 +1234,14 @@ namespace
 		ImGui::BeginChild("ManualEditCard", ImVec2(colWidth, totalHeight), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImGui::Text("手动参数微调");
+		ImGui::Text("%s", Tr(TextId::ManualEditTitle));
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("微调旋转、位移与缩放参数（单位：度 / 毫米）");
+		DrawSectionCaption(Tr(TextId::ManualEditSubtitle));
 		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
 		if (!CalCtx.validProfile)
 		{
-			ImGui::TextColored(UIColors::TextDisabled, "完成一次校准后可在此微调参数");
+			ImGui::TextColored(UIColors::TextDisabled, "%s", Tr(TextId::ManualEditNeedProfile));
 		}
 		else
 		{
@@ -1104,11 +1254,11 @@ namespace
 			const Eigen::Vector3d prevTranslation = CalCtx.calibratedTranslation;
 			const double prevScale = CalCtx.calibratedScale;
 
-			DrawSectionCaption("偏航角 (°)");
+			DrawSectionCaption(Tr(TextId::YawLabelDeg));
 			ImGui::SameLine(fieldStartX + fieldW + fieldGap);
-			DrawSectionCaption("俯仰角 (°)");
+			DrawSectionCaption(Tr(TextId::PitchLabelDeg));
 			ImGui::SameLine(fieldStartX + (fieldW + fieldGap) * 2.0f);
-			DrawSectionCaption("翻滚角 (°)");
+			DrawSectionCaption(Tr(TextId::RollLabelDeg));
 
 			ImGui::PushItemWidth(fieldW);
 			ImGui::InputDouble("##Yaw", &CalCtx.calibratedRotation(1), 0.0, 0.0, "%.6f");
@@ -1126,16 +1276,16 @@ namespace
 			if (std::abs(std::abs(CalCtx.calibratedRotation(1)) - 90.0) < 1.0)
 			{
 				if (fonts.small) ImGui::PushFont(fonts.small);
-				ImGui::TextColored(UIColors::Warning, "偏航角接近 90°，欧拉角编辑可能不稳定");
+				ImGui::TextColored(UIColors::Warning, "%s", Tr(TextId::GimbalLockWarning));
 				if (fonts.small) ImGui::PopFont();
 			}
 
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			DrawSectionCaption("X 偏移");
+			DrawSectionCaption(Tr(TextId::OffsetXLabel));
 			ImGui::SameLine(fieldStartX + fieldW + fieldGap);
-			DrawSectionCaption("Y 偏移");
+			DrawSectionCaption(Tr(TextId::OffsetYLabel));
 			ImGui::SameLine(fieldStartX + (fieldW + fieldGap) * 2.0f);
-			DrawSectionCaption("Z 偏移");
+			DrawSectionCaption(Tr(TextId::OffsetZLabel));
 
 			ImGui::InputDouble("##X", &CalCtx.calibratedTranslation(0), 0.0, 0.0, "%.6f");
 			ImGui::SameLine(fieldStartX + fieldW + fieldGap);
@@ -1147,7 +1297,7 @@ namespace
 				BeginEditBackupIfNeeded();
 
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			DrawSectionCaption("缩放比例");
+			DrawSectionCaption(Tr(TextId::ScaleLabel));
 			ImGui::InputDouble("##Scale", &CalCtx.calibratedScale, 0.0, 0.0, "%.6f");
 			if (CalCtx.calibratedScale < 0.01)
 				CalCtx.calibratedScale = 0.01;
@@ -1157,7 +1307,7 @@ namespace
 
 			ImGui::Dummy(ImVec2(0.0f, 16.0f));
 			const float btnW = (innerW - 12.0f) * 0.5f;
-			if (DrawPrimaryButton("保存修改", btnW, 44.0f, false))
+			if (DrawPrimaryButton(Tr(TextId::BtnSaveChanges), btnW, 44.0f, false))
 			{
 				g_hasEditBackup = false;
 				CalCtx.state = CalibrationState::None;
@@ -1165,7 +1315,7 @@ namespace
 					SaveProfile(CalCtx);
 			}
 			ImGui::SameLine(0.0f, 12.0f);
-			if (ImGui::Button("还原", ImVec2(btnW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnRevert), ImVec2(btnW, 44.0f)))
 				RestoreEditBackup();
 		}
 
@@ -1184,12 +1334,12 @@ namespace
 		const float chaperoneInnerW = ImGui::GetContentRegionAvailWidth();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImGui::Text("房间边界");
+		ImGui::Text("%s", Tr(TextId::ChaperoneTitle));
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("备份并在空间重置后快速恢复游玩边界");
+		DrawSectionCaption(Tr(TextId::ChaperoneSubtitle));
 		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
-		if (ImGui::Button("复制当前房间边界到配置", ImVec2(chaperoneInnerW, 44.0f)))
+		if (ImGui::Button(Tr(TextId::BtnCopyChaperone), ImVec2(chaperoneInnerW, 44.0f)))
 		{
 			if (previewMode)
 			{
@@ -1205,7 +1355,7 @@ namespace
 		if (CalCtx.chaperone.valid)
 		{
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			if (ImGui::Button("立即粘贴房间边界", ImVec2(chaperoneInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnPasteChaperone), ImVec2(chaperoneInnerW, 44.0f)))
 			{
 				if (!previewMode)
 					ApplyChaperoneBounds();
@@ -1213,7 +1363,7 @@ namespace
 
 			ImGui::Dummy(ImVec2(0.0f, 8.0f));
 			const float toggleY = ImGui::GetCursorPosY();
-			ImGui::Text("几何重置时自动粘贴房间边界");
+			ImGui::Text("%s", Tr(TextId::AutoApplyChaperone));
 			ImGui::SameLine();
 			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
 			ImGui::SetCursorPosY(toggleY + 2.0f);
@@ -1227,7 +1377,7 @@ namespace
 		{
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
 			if (fonts.small) ImGui::PushFont(fonts.small);
-			ImGui::TextColored(UIColors::TextDisabled, "尚未保存房间边界快照");
+			ImGui::TextColored(UIColors::TextDisabled, "%s", Tr(TextId::NoSavedChaperone));
 			if (fonts.small) ImGui::PopFont();
 		}
 
@@ -1239,9 +1389,9 @@ namespace
 		const float maintInnerW = ImGui::GetContentRegionAvailWidth();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImGui::Text("配置维护");
+		ImGui::Text("%s", Tr(TextId::MaintenanceTitle));
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("清除后将重置当前空间对齐参数与连续校准绑定");
+		DrawSectionCaption(Tr(TextId::MaintenanceSubtitle));
 		ImGui::Dummy(ImVec2(0.0f, 14.0f));
 
 		if (g_clearConfirmDeadline > 0.0 && now > g_clearConfirmDeadline)
@@ -1253,7 +1403,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Button, UIColors::ControlBg);
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, UIColors::ControlBg);
 			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::TextDisabled);
-			ImGui::Button("清除校准配置", ImVec2(maintInnerW, 44.0f));
+			ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 44.0f));
 			ImGui::PopStyleColor(3);
 		}
 		else if (confirmingClear)
@@ -1261,7 +1411,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Button, UIColors::Danger);
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-			if (ImGui::Button("再次点击确认清除", ImVec2(maintInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnConfirmClear), ImVec2(maintInnerW, 44.0f)))
 			{
 				g_clearConfirmDeadline = -1.0;
 				g_hasEditBackup = false;
@@ -1275,7 +1425,7 @@ namespace
 		else
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Danger);
-			if (ImGui::Button("清除校准配置", ImVec2(maintInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 44.0f)))
 				g_clearConfirmDeadline = now + 2.5;
 			ImGui::PopStyleColor();
 		}
@@ -1289,18 +1439,18 @@ namespace
 	{
 		UIFonts &fonts = GetUIFonts();
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		ImGui::TextColored(UIColors::TextSecondary, "预览状态:");
+		ImGui::TextColored(UIColors::TextSecondary, "%s", Tr(TextId::PreviewStateLabel));
 		struct PresetItem { PreviewPreset preset; const char *label; bool isModal; };
 		const PresetItem items[] = {
-			{ PreviewPreset::Uncalibrated, "未校准", false },
-			{ PreviewPreset::Calibrated, "已校准", false },
-			{ PreviewPreset::CalibratingGood, "校准中(良好)", true },
-			{ PreviewPreset::CalibratingTooFast, "校准中(过快)", true },
-			{ PreviewPreset::CalibratingNeedAngles, "校准中(单平面)", true },
-			{ PreviewPreset::CalibratingTrackingLost, "校准中(丢追踪)", true },
-			{ PreviewPreset::CalibratedModal, "校准完成", true },
-			{ PreviewPreset::ContinuousRunning, "持续校准(运行)", false },
-			{ PreviewPreset::ContinuousWarning, "持续校准(告警)", false },
+			{ PreviewPreset::Uncalibrated, Tr(TextId::PreviewUncalibrated), false },
+			{ PreviewPreset::Calibrated, Tr(TextId::PreviewCalibrated), false },
+			{ PreviewPreset::CalibratingGood, Tr(TextId::PreviewCalibratingGood), true },
+			{ PreviewPreset::CalibratingTooFast, Tr(TextId::PreviewCalibratingTooFast), true },
+			{ PreviewPreset::CalibratingNeedAngles, Tr(TextId::PreviewCalibratingNeedAngles), true },
+			{ PreviewPreset::CalibratingTrackingLost, Tr(TextId::PreviewCalibratingTrackingLost), true },
+			{ PreviewPreset::CalibratedModal, Tr(TextId::PreviewCalibratedModal), true },
+			{ PreviewPreset::ContinuousRunning, Tr(TextId::PreviewContinuousRunning), false },
+			{ PreviewPreset::ContinuousWarning, Tr(TextId::PreviewContinuousWarning), false },
 		};
 		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i)
 		{
@@ -1334,7 +1484,7 @@ namespace
 			ImGuiSetCond_Always);
 
 		ImGui::PushStyleColor(ImGuiCol_PopupBg, UIColors::CanvasBg);
-		const bool popupOpened = ImGui::BeginPopupModal("校准进度", nullptr, kBareWindowFlags);
+		const bool popupOpened = ImGui::BeginPopupModal(kCalibrationModalId, nullptr, kBareWindowFlags);
 		ImGui::PopStyleColor();
 		if (!popupOpened)
 			return;
@@ -1351,26 +1501,30 @@ namespace
 
 		// 1. 极简顶栏：状态 + 算法名（左），设备追踪连接点 + 耗时（右）
 		const char *algoText = CalCtx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned
-			? "时间对齐（抗延迟）"
-			: "标准算法";
+			? Tr(TextId::AlgoTimeAligned)
+			: Tr(TextId::AlgoStandard);
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		if (isRunning)
-			ImGui::Text("正在校准 · %s", algoText);
+			ImGui::Text("%s", TrFormat(TextId::ModalCalibratingTitle, algoText).c_str());
 		else if (CalCtx.lastCalibrationSucceeded)
-			ImGui::TextColored(UIColors::Success, "校准完成 · %s", algoText);
+			ImGui::TextColored(UIColors::Success, "%s", TrFormat(TextId::ModalCompletedTitle, algoText).c_str());
 		else
-			ImGui::TextColored(UIColors::Danger, "校准未完成 · %s", algoText);
+			ImGui::TextColored(UIColors::Danger, "%s", TrFormat(TextId::ModalIncompleteTitle, algoText).c_str());
 		if (fonts.heading) ImGui::PopFont();
 
-		// 右侧实时连接指示与计时
+		// 右侧实时连接指示与计时（按文本长度自适应）
 		char rightInfo[64] = "";
 		if (isRunning)
 			snprintf(rightInfo, sizeof(rightInfo), "%.1fs / %.0fs", t.elapsedSeconds, t.maxDurationSeconds);
 
 		const float rightEdge = ImGui::GetWindowContentRegionMax().x;
 		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const char *refTag = Tr(TextId::TagReference);
+		const char *tgtTag = Tr(TextId::TagTarget);
+		const float refTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, refTag).x;
+		const float tgtTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, tgtTag).x;
 		const float timeW = (rightInfo[0] != '\0') ? smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, rightInfo).x + 16.0f : 0.0f;
-		const float statusClusterW = 148.0f + timeW;
+		const float statusClusterW = 14.0f + refTagW + 14.0f + 14.0f + tgtTagW + timeW;
 
 		ImGui::SameLine();
 		ImGui::SetCursorPosX((std::max)(ImGui::GetCursorPosX(), rightEdge - statusClusterW));
@@ -1386,7 +1540,7 @@ namespace
 			12);
 		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
 		ImGui::SameLine(0.0f, 2.0f);
-		ImGui::TextColored(t.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "参考");
+		ImGui::TextColored(t.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", refTag);
 
 		ImGui::SameLine(0.0f, 14.0f);
 		const ImVec2 tgtPos = ImGui::GetCursorScreenPos();
@@ -1397,7 +1551,7 @@ namespace
 			12);
 		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
 		ImGui::SameLine(0.0f, 2.0f);
-		ImGui::TextColored(t.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "目标");
+		ImGui::TextColored(t.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", tgtTag);
 		if (rightInfo[0] != '\0')
 		{
 			ImGui::SameLine(0.0f, 16.0f);
@@ -1439,16 +1593,31 @@ namespace
 			ImGui::GetColorU32(accent),
 			2.0f);
 
-		const char *title = t.guidanceTitle.empty() ? "准备校准" : t.guidanceTitle.c_str();
-		const char *detail = t.guidanceDetail.empty() ? "请缓慢匀速立体画 8 字" : t.guidanceDetail.c_str();
+		const char *title = t.guidanceTitle.empty() ? Tr(TextId::DefaultGuidanceTitle) : t.guidanceTitle.c_str();
+		const char *detail = t.guidanceDetail.empty() ? Tr(TextId::DefaultGuidanceDetail) : t.guidanceDetail.c_str();
 		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x + 18.0f, bannerPos.y + 12.0f));
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImGui::TextColored(accent, "%s", title);
+		ImFont *headingFont = ImGui::GetFont();
+		DrawTruncatedText(
+			drawList,
+			headingFont,
+			headingFont->FontSize,
+			ImVec2(bannerPos.x + 18.0f, bannerPos.y + 12.0f),
+			ImGui::GetColorU32(accent),
+			title,
+			leftW - 32.0f);
 		if (fonts.heading) ImGui::PopFont();
 
 		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x + 18.0f, bannerPos.y + 46.0f));
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		ImGui::TextColored(UIColors::TextSecondary, "%s", detail);
+		DrawTruncatedText(
+			drawList,
+			smallFont,
+			smallFont->FontSize,
+			ImVec2(bannerPos.x + 18.0f, bannerPos.y + 48.0f),
+			ImGui::GetColorU32(UIColors::TextSecondary),
+			detail,
+			leftW - 32.0f);
 		if (fonts.small) ImGui::PopFont();
 		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x, bannerPos.y + bannerH));
 		ImGui::Dummy(ImVec2(leftW, 0.0f));
@@ -1468,7 +1637,7 @@ namespace
 			const float sampleFrac = t.targetSamples > 0
 				? (std::max)(0.0f, (std::min)(1.0f, static_cast<float>(t.collectedSamples) / static_cast<float>(t.targetSamples)))
 				: 0.0f;
-			DrawSectionCaption("有效样本");
+			DrawSectionCaption(Tr(TextId::ValidSamplesCaption));
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
 			ImGui::TextColored(UIColors::TextPrimary, "%d / %d", t.collectedSamples, t.targetSamples);
@@ -1490,7 +1659,7 @@ namespace
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
 			ImGui::BeginChild("SpeedMeter", ImVec2(rightW, cardH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 			const float w2 = ImGui::GetContentRegionAvailWidth();
-			DrawSectionCaption("实时转动速度");
+			DrawSectionCaption(Tr(TextId::LiveAngularSpeedCaption));
 			ImGui::SameLine();
 			char spdBuf[48];
 			if (t.speedState == CalibrationSpeedState::Idle)
@@ -1512,29 +1681,29 @@ namespace
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
 			ImGui::BeginChild("CoverageMeter", ImVec2(rightW, lastCardH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 			const float w3 = ImGui::GetContentRegionAvailWidth();
-			DrawSectionCaption("姿态方向覆盖");
+			DrawSectionCaption(Tr(TextId::OrientationCoverageCaption));
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
-			char covBuf[48];
+			std::string covText;
 			ImVec4 covColor = UIColors::TextSecondary;
 			float covFrac = static_cast<float>(t.coverageProgress);
 			if (t.collectedSamples < 3)
 			{
-				snprintf(covBuf, sizeof(covBuf), "待采集");
+				covText = Tr(TextId::CoveragePending);
 				covFrac = 0.0f;
 			}
 			else if (t.coverageSufficient)
 			{
-				snprintf(covBuf, sizeof(covBuf), "已达标");
+				covText = Tr(TextId::CoverageSufficient);
 				covColor = UIColors::Success;
 				covFrac = 1.0f;
 			}
 			else
 			{
-				snprintf(covBuf, sizeof(covBuf), "进行中 %.0f%%", t.coverageProgress * 100.0);
+				covText = TrFormat(TextId::CoverageProgressFmt, t.coverageProgress * 100.0);
 				covColor = UIColors::Warning;
 			}
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
-			ImGui::TextColored(covColor, "%s", covBuf);
+			ImGui::TextColored(covColor, "%s", covText.c_str());
 			if (fonts.heading) ImGui::PopFont();
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
 			DrawFlatProgressBar(covFrac, w3, 10.0f, covColor);
@@ -1545,20 +1714,20 @@ namespace
 		{
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
 			ImGui::BeginChild("ResultCard", ImVec2(rightW, bodyH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
-			DrawSectionCaption("校准结果指标");
+			DrawSectionCaption(Tr(TextId::CalibrationResultsCaption));
 			ImGui::Dummy(ImVec2(0.0f, 12.0f));
 
 			ImGui::Columns(2, "ModalResultCols", false);
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
 			ImGui::TextColored(UIColors::Success, "%.3f°", CalCtx.lastQuality.rotationRmsDeg);
 			if (fonts.heading) ImGui::PopFont();
-			DrawSectionCaption("旋转残差");
+			DrawSectionCaption(Tr(TextId::MetricRotationRms));
 			ImGui::NextColumn();
 
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
 			ImGui::TextColored(UIColors::Success, "%.2f mm", CalCtx.lastQuality.positionRmsMm);
 			if (fonts.heading) ImGui::PopFont();
-			DrawSectionCaption("位置残差");
+			DrawSectionCaption(Tr(TextId::MetricPositionRms));
 			ImGui::Columns(1);
 
 			ImGui::Dummy(ImVec2(0.0f, 18.0f));
@@ -1566,7 +1735,7 @@ namespace
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
 			ImGui::Text("%d / %d", CalCtx.lastQuality.inlierCount, CalCtx.lastQuality.inputCount);
 			if (fonts.heading) ImGui::PopFont();
-			DrawSectionCaption("有效内点样本");
+			DrawSectionCaption(Tr(TextId::ValidInliersCaption));
 			ImGui::NextColumn();
 
 			if (CalCtx.lastQuality.temporalAligned)
@@ -1574,7 +1743,7 @@ namespace
 				if (fonts.heading) ImGui::PushFont(fonts.heading);
 				ImGui::TextColored(UIColors::Accent, "%+.1f ms", CalCtx.lastQuality.estimatedTimeOffsetMs);
 				if (fonts.heading) ImGui::PopFont();
-				DrawSectionCaption("时间延迟对齐");
+				DrawSectionCaption(Tr(TextId::TemporalOffsetCaption));
 			}
 			ImGui::Columns(1);
 
@@ -1585,20 +1754,23 @@ namespace
 		{
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
 			ImGui::BeginChild("FailedCard", ImVec2(rightW, bodyH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
-			DrawSectionCaption("校准未能完成");
+			DrawSectionCaption(Tr(TextId::CalibrationFailedCaption));
 			ImGui::Dummy(ImVec2(0.0f, 10.0f));
-			ImGui::TextColored(
-				UIColors::Danger,
+			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Danger);
+			ImGui::TextWrapped(
 				"%s",
-				CalCtx.lastFailureReason.empty() ? "请确保设备稳定追踪并重试" : CalCtx.lastFailureReason.c_str());
+				CalCtx.lastFailureReason.empty() ? Tr(TextId::CalibrationFailedFallback) : CalCtx.lastFailureReason.c_str());
+			ImGui::PopStyleColor();
 			ImGui::EndChild();
 			ImGui::PopStyleVar();
 		}
 		ImGui::EndGroup();
 
-		// 3. 折叠详细日志（默认折叠）
+		// 3. 折叠详细日志（默认折叠，使用稳定 ID）
 		ImGui::SetCursorPos(ImVec2(bodyOrigin.x, bodyOrigin.y + bodyH + style.ItemSpacing.y));
-		if (ImGui::CollapsingHeader("详细日志"))
+		char detailHeader[128];
+		snprintf(detailHeader, sizeof(detailHeader), "%s###CalibrationDetailLog", Tr(TextId::DetailLog));
+		if (ImGui::CollapsingHeader(detailHeader))
 		{
 			const float logH = (std::max)(60.0f, ImGui::GetContentRegionAvail().y - buttonHeight - style.ItemSpacing.y * 2.0f);
 			static uint64_t s_lastScrolledLogRevision = 0;
@@ -1628,7 +1800,7 @@ namespace
 		const float availBtnW = (std::max)(120.0f, ImGui::GetContentRegionAvailWidth());
 		if (isRunning)
 		{
-			if (ImGui::Button("取消校准", ImVec2(availBtnW, buttonHeight)))
+			if (ImGui::Button(Tr(TextId::BtnCancelCalibration), ImVec2(availBtnW, buttonHeight)))
 			{
 				if (previewMode)
 					ApplyPreviewPreset(PreviewPreset::Uncalibrated);
@@ -1640,7 +1812,7 @@ namespace
 		else if (!CalCtx.lastCalibrationSucceeded)
 		{
 			const float halfW = (availBtnW - style.ItemSpacing.x) * 0.5f;
-			if (DrawPrimaryButton("重新校准", halfW, buttonHeight, false))
+			if (DrawPrimaryButton(Tr(TextId::BtnRetryCalibration), halfW, buttonHeight, false))
 			{
 				if (previewMode)
 					ApplyPreviewPreset(PreviewPreset::CalibratingGood);
@@ -1648,7 +1820,7 @@ namespace
 					StartCalibration();
 			}
 			ImGui::SameLine();
-			if (ImGui::Button("关闭", ImVec2(halfW, buttonHeight)))
+			if (ImGui::Button(Tr(TextId::BtnClose), ImVec2(halfW, buttonHeight)))
 			{
 				if (previewMode)
 					ApplyPreviewPreset(PreviewPreset::Uncalibrated);
@@ -1657,7 +1829,7 @@ namespace
 		}
 		else
 		{
-			if (DrawPrimaryButton("完成", availBtnW, buttonHeight, false))
+			if (DrawPrimaryButton(Tr(TextId::BtnDone), availBtnW, buttonHeight, false))
 			{
 				if (previewMode)
 					ApplyPreviewPreset(PreviewPreset::Calibrated);
@@ -1685,7 +1857,7 @@ namespace
 		ImGui::TextColored(UIColors::TextDisabled, "Space Calibrator Next v" SPACECAL_VERSION_STRING "  |  Author: HK560  |  Fork of pushrax/OpenVR-SpaceCalibrator");
 		if (runningInOverlay)
 		{
-			const char *hint = "关闭 VR 面板后可使用鼠标";
+			const char *hint = Tr(TextId::FooterOverlayHint);
 			const float hintW = ImGui::CalcTextSize(hint).x;
 			ImGui::SameLine();
 			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - hintW);
@@ -1693,7 +1865,7 @@ namespace
 		}
 		else if (showSwitcher)
 		{
-			const char *hint = "离线预览模式";
+			const char *hint = Tr(TextId::FooterPreviewHint);
 			const float hintW = ImGui::CalcTextSize(hint).x;
 			ImGui::SameLine();
 			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - hintW);
@@ -1711,21 +1883,36 @@ namespace
 		const bool showSwitcher = previewMode && g_previewShowSwitcher;
 
 		// 1. 顶部标题与追踪连接状态
+		const int totalSec = ct.uptimeSeconds > 0.0 ? static_cast<int>(ct.uptimeSeconds) : 0;
+		const std::string uptimeStr = TrFormat(TextId::UptimeFmt, totalSec / 60, totalSec % 60);
+
+		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const char *refTag = Tr(TextId::TagReference);
+		const char *tgtTag = Tr(TextId::TagTarget);
+		const float refTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, refTag).x;
+		const float tgtTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, tgtTag).x;
+		const float uptimeW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, uptimeStr.c_str()).x;
+		const float rightEdge = ImGui::GetWindowContentRegionMax().x;
+		const float clusterW = 14.0f + refTagW + 14.0f + 14.0f + tgtTagW + 16.0f + uptimeW;
+
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImGui::Text("持续校准监控");
+		ImGui::Text("%s", Tr(TextId::ContinuousViewTitle));
 		if (fonts.heading) ImGui::PopFont();
 		ImGui::SameLine(0.0f, 12.0f);
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.0f);
-		DrawSectionCaption("后台实时漂移精修（请将目标设备固定在参考设备上）");
 
-		const int totalSec = ct.uptimeSeconds > 0.0 ? static_cast<int>(ct.uptimeSeconds) : 0;
-		char uptimeBuf[48];
-		snprintf(uptimeBuf, sizeof(uptimeBuf), "运行 %02d:%02d", totalSec / 60, totalSec % 60);
+		const float subtitleMaxW = (std::max)(80.0f, rightEdge - clusterW - ImGui::GetCursorPosX() - 16.0f);
+		const ImVec2 subtitlePos = ImGui::GetCursorScreenPos();
+		ImGui::Dummy(ImVec2(subtitleMaxW, smallFont->FontSize));
+		DrawTruncatedText(
+			ImGui::GetWindowDrawList(),
+			smallFont,
+			smallFont->FontSize,
+			subtitlePos,
+			ImGui::GetColorU32(UIColors::TextSecondary),
+			Tr(TextId::ContinuousViewSubtitle),
+			subtitleMaxW);
 
-		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
-		const float uptimeW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, uptimeBuf).x;
-		const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-		const float clusterW = 140.0f + uptimeW + 16.0f;
 		ImGui::SameLine();
 		ImGui::SetCursorPosX((std::max)(ImGui::GetCursorPosX(), rightEdge - clusterW));
 
@@ -1739,7 +1926,7 @@ namespace
 			12);
 		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
 		ImGui::SameLine(0.0f, 2.0f);
-		ImGui::TextColored(ct.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "参考");
+		ImGui::TextColored(ct.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", refTag);
 
 		ImGui::SameLine(0.0f, 14.0f);
 		const ImVec2 tgtDotPos = ImGui::GetCursorScreenPos();
@@ -1750,10 +1937,10 @@ namespace
 			12);
 		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
 		ImGui::SameLine(0.0f, 2.0f);
-		ImGui::TextColored(ct.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "目标");
+		ImGui::TextColored(ct.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", tgtTag);
 
 		ImGui::SameLine(0.0f, 16.0f);
-		ImGui::TextColored(UIColors::TextSecondary, "%s", uptimeBuf);
+		ImGui::TextColored(UIColors::TextSecondary, "%s", uptimeStr.c_str());
 		if (fonts.small) ImGui::PopFont();
 
 		// 2. 状态横幅（带左侧语义色条 + 绑定设备信息）
@@ -1786,33 +1973,37 @@ namespace
 			ImGui::GetColorU32(statusColor),
 			2.0f);
 
-		const char *statusText = CalCtx.continuousStatusMessage.empty()
-			? "持续校准：等待采集"
-			: CalCtx.continuousStatusMessage.c_str();
-		ImFont *regularFont = fonts.regular ? fonts.regular : ImGui::GetFont();
-		drawList->AddText(
-			regularFont,
-			regularFont->FontSize,
-			ImVec2(bannerPos.x + 18.0f, bannerPos.y + (bannerH - regularFont->FontSize) * 0.5f),
-			ImGui::GetColorU32(statusColor),
-			statusText);
-
-		char bindingBuf[160];
-		snprintf(
-			bindingBuf,
-			sizeof(bindingBuf),
-			"基准 %s (%s)  <-  目标 %s (%s)",
+		const std::string bindingStr = TrFormat(
+			TextId::BindingBannerFmt,
 			CalCtx.referenceTrackingSystem.empty() ? "-" : CalCtx.referenceTrackingSystem.c_str(),
 			CalCtx.continuousReferenceSerial.empty() ? "-" : CalCtx.continuousReferenceSerial.c_str(),
 			CalCtx.targetTrackingSystem.empty() ? "-" : CalCtx.targetTrackingSystem.c_str(),
 			CalCtx.continuousTargetSerial.empty() ? "-" : CalCtx.continuousTargetSerial.c_str());
-		const ImVec2 bindSz = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, bindingBuf);
-		drawList->AddText(
+		const ImVec2 bindSz = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, bindingStr.c_str());
+		const float bindMaxW = (std::min)(bindSz.x, contentW * 0.48f);
+		const float bindStartX = bannerPos.x + contentW - 18.0f - bindMaxW;
+		DrawTruncatedText(
+			drawList,
 			smallFont,
 			smallFont->FontSize,
-			ImVec2(bannerPos.x + contentW - 18.0f - bindSz.x, bannerPos.y + (bannerH - smallFont->FontSize) * 0.5f),
+			ImVec2(bindStartX, bannerPos.y + (bannerH - smallFont->FontSize) * 0.5f),
 			ImGui::GetColorU32(UIColors::TextSecondary),
-			bindingBuf);
+			bindingStr.c_str(),
+			bindMaxW);
+
+		const char *statusText = CalCtx.continuousStatusMessage.empty()
+			? Tr(TextId::ContinuousWaitingStatus)
+			: CalCtx.continuousStatusMessage.c_str();
+		ImFont *regularFont = fonts.regular ? fonts.regular : ImGui::GetFont();
+		const float statusMaxW = (std::max)(100.0f, bindStartX - (bannerPos.x + 18.0f) - 16.0f);
+		DrawTruncatedText(
+			drawList,
+			regularFont,
+			regularFont->FontSize,
+			ImVec2(bannerPos.x + 18.0f, bannerPos.y + (bannerH - regularFont->FontSize) * 0.5f),
+			ImGui::GetColorU32(statusColor),
+			statusText,
+			statusMaxW);
 
 		// 3. 主体左右双栏（左：实时数据面板，右：实时日志面板）
 		const float exitBtnH = 48.0f;
@@ -1840,14 +2031,13 @@ namespace
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 13.0f));
 		ImGui::BeginChild("ContinuousWindowCard", ImVec2(leftW, card1H), false, staticCardFlags);
 		const float w1 = ImGui::GetContentRegionAvailWidth();
-		DrawSectionCaption("滑动窗口采样");
+		DrawSectionCaption(Tr(TextId::SlidingWindowSamplesCaption));
 		ImGui::SameLine();
-		char thresholdBuf[64];
-		snprintf(thresholdBuf, sizeof(thresholdBuf), "满 %d 采样自动求解", ct.minSamples);
+		const std::string thresholdStr = TrFormat(TextId::AutoSolveThresholdFmt, ct.minSamples);
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		const float thW = ImGui::CalcTextSize(thresholdBuf).x;
+		const float thW = ImGui::CalcTextSize(thresholdStr.c_str()).x;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - thW);
-		ImGui::TextColored(UIColors::TextSecondary, "%s", thresholdBuf);
+		ImGui::TextColored(UIColors::TextSecondary, "%s", thresholdStr.c_str());
 		if (fonts.small) ImGui::PopFont();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -1870,7 +2060,7 @@ namespace
 			ct.lastSolveStatus == ContinuousSolveStatus::RejectedLargeIncrement ? UIColors::Warning : UIColors::TextPrimary,
 			"%.3f°", ct.lastDeltaRotDeg);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("最近增量旋转");
+		DrawSectionCaption(Tr(TextId::LastDeltaRotationCaption));
 		ImGui::NextColumn();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -1878,7 +2068,7 @@ namespace
 			ct.lastSolveStatus == ContinuousSolveStatus::RejectedLargeIncrement ? UIColors::Warning : UIColors::TextPrimary,
 			"%.2f mm", ct.lastDeltaPosMm);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("最近增量位移");
+		DrawSectionCaption(Tr(TextId::LastDeltaTranslationCaption));
 		ImGui::Columns(1);
 
 		ImGui::Dummy(ImVec2(0.0f, 4.0f));
@@ -1886,13 +2076,13 @@ namespace
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::TextColored(UIColors::Success, "%.3f°", ct.lastRotRmsDeg);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("增量旋转残差");
+		DrawSectionCaption(Tr(TextId::DeltaRotationRmsCaption));
 		ImGui::NextColumn();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::TextColored(UIColors::Success, "%.2f mm", ct.lastPosRmsMm);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("增量位置残差");
+		DrawSectionCaption(Tr(TextId::DeltaPositionRmsCaption));
 		ImGui::Columns(1);
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
@@ -1904,25 +2094,25 @@ namespace
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::TextColored(UIColors::Success, "%d", ct.updateCount);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("平滑更新");
+		DrawSectionCaption(Tr(TextId::StatSmoothUpdates));
 		ImGui::NextColumn();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::Text("%d", ct.solveCount);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("求解次数");
+		DrawSectionCaption(Tr(TextId::StatSolveCount));
 		ImGui::NextColumn();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::TextColored(ct.rejectCount > 0 ? UIColors::Warning : UIColors::TextPrimary, "%d", ct.rejectCount);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("拒绝突变");
+		DrawSectionCaption(Tr(TextId::StatRejectedSpikes));
 		ImGui::NextColumn();
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::Text("%d", ct.persistCount);
 		if (fonts.heading) ImGui::PopFont();
-		DrawSectionCaption("自动保存");
+		DrawSectionCaption(Tr(TextId::StatAutoSaved));
 		ImGui::Columns(1);
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
@@ -1930,17 +2120,17 @@ namespace
 		// 卡 4：当前生效空间变换
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 12.0f));
 		ImGui::BeginChild("ContinuousTransformCard", ImVec2(leftW, card4H), false, staticCardFlags);
-		DrawSectionCaption("当前生效空间变换");
+		DrawSectionCaption(Tr(TextId::ActiveTransformCaption));
 
 		ImGui::Columns(3, "ContTransformCols", false);
 		ImGui::Text("%.2f°", CalCtx.calibratedRotation(1));
-		DrawSectionCaption("偏航角");
+		DrawSectionCaption(Tr(TextId::YawShort));
 		ImGui::NextColumn();
 		ImGui::Text("%.2f°", CalCtx.calibratedRotation(2));
-		DrawSectionCaption("俯仰角");
+		DrawSectionCaption(Tr(TextId::PitchShort));
 		ImGui::NextColumn();
 		ImGui::Text("%.2f°", CalCtx.calibratedRotation(0));
-		DrawSectionCaption("翻滚角");
+		DrawSectionCaption(Tr(TextId::RollShort));
 		ImGui::Columns(1);
 
 		ImGui::Columns(4, "ContTransPosCols", false);
@@ -1954,7 +2144,7 @@ namespace
 		DrawSectionCaption("Z (cm)");
 		ImGui::NextColumn();
 		ImGui::Text("%.4f", CalCtx.calibratedScale);
-		DrawSectionCaption("缩放");
+		DrawSectionCaption(Tr(TextId::ScaleShort));
 		ImGui::Columns(1);
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
@@ -1966,17 +2156,15 @@ namespace
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
 		ImGui::BeginChild("ContinuousLogPanel", ImVec2(rightW, bodyH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 
-		DrawSectionCaption("实时运行日志");
+		DrawSectionCaption(Tr(TextId::RealtimeLogCaption));
 		ImGui::SameLine();
-		char inlierBuf[64];
-		if (ct.lastInputSamples > 0)
-			snprintf(inlierBuf, sizeof(inlierBuf), "最近内点 %d / %d", ct.lastInliers, ct.lastInputSamples);
-		else
-			snprintf(inlierBuf, sizeof(inlierBuf), "等待首次求解");
+		const std::string inlierStr = (ct.lastInputSamples > 0)
+			? TrFormat(TextId::RecentInliersFmt, ct.lastInliers, ct.lastInputSamples)
+			: std::string(Tr(TextId::WaitingFirstSolve));
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		const float inlierW = ImGui::CalcTextSize(inlierBuf).x;
+		const float inlierW = ImGui::CalcTextSize(inlierStr.c_str()).x;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - inlierW);
-		ImGui::TextColored(UIColors::TextSecondary, "%s", inlierBuf);
+		ImGui::TextColored(UIColors::TextSecondary, "%s", inlierStr.c_str());
 		if (fonts.small) ImGui::PopFont();
 
 		const ImVec2 logDivStart = ImGui::GetCursorScreenPos();
@@ -2025,7 +2213,7 @@ namespace
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, UIColors::Danger);
 		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.750f, 0.220f, 0.220f, 1.0f));
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.980f, 0.850f, 0.850f, 1.0f));
-		if (ImGui::Button("退出持续校准", ImVec2(contentW, exitBtnH)))
+		if (ImGui::Button(Tr(TextId::BtnExitContinuous), ImVec2(contentW, exitBtnH)))
 		{
 			g_continuousModeSelected = false;
 			if (previewMode)
@@ -2046,7 +2234,7 @@ namespace
 
 	void BuildPreviewSwitcherOverlay()
 	{
-		if (ImGui::IsPopupOpen("校准进度"))
+		if (ImGui::IsPopupOpen(kCalibrationModalId))
 			return;
 
 		auto &io = ImGui::GetIO();
@@ -2101,7 +2289,7 @@ namespace
 			return;
 		}
 
-		BuildTopBar();
+		BuildTopBar(previewMode);
 
 		// 中部工作区（外层透明容器，保留底部页脚空间）
 		const float footerSpace = showSwitcher ? 76.0f : 42.0f;
@@ -2122,10 +2310,10 @@ namespace
 		ImGui::EndChild();
 
 		if (openCalibrationPopup)
-			ImGui::OpenPopup("校准进度");
+			ImGui::OpenPopup(kCalibrationModalId);
 
-		if (previewMode && IsModalPreviewPreset(g_previewPreset) && !ImGui::IsPopupOpen("校准进度"))
-			ImGui::OpenPopup("校准进度");
+		if (previewMode && IsModalPreviewPreset(g_previewPreset) && !ImGui::IsPopupOpen(kCalibrationModalId))
+			ImGui::OpenPopup(kCalibrationModalId);
 
 		BuildBottomBar(runningInOverlay, previewMode);
 		BuildCalibrationProgressModal(now, previewMode);

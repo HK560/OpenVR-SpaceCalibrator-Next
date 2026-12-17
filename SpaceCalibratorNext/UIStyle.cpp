@@ -11,17 +11,137 @@ namespace
 {
 	UIFonts g_uiFonts;
 
-	// 全项目中文 UI 文案字形表（覆盖所有弹窗、设备状态、引导与高级设置字符）
-	const char *kAllUIChineseChars =
-		"°·、一上下不与丢两个中为久乎也于仍以仰件任会估位低体何作使例保俯值倾偏做停先免入关内况准几出击列创初别到制前剔加动匀化区单原参反取变另只可台号同后向否启器固圈在均基增处备复多大失头奏好始姿字存完定实对将小少尚就属差已常幅平并序应度延建开异式当径待志快态性恢情想慢成或户房所手扩找把抗拉拒持指按挡振据接提握收放效数整文斜新方旋无日旧时是显暂更有期未本机条来板极查标校样检模次欧止正死残比求法测消清源滑滚滞漂灯点烁热版状独现理生用画界白的盖目直知确示禁离移程稳空突立站等算粘精系紧线细绑绝统继绪续缓编缩缺置翻考者能自致航良节若行被要覆视角解计认设识试详误请读调败质贴超足跑路踪转较辑边达过运近进连迟追选速遮避配采重野量错长闪闭间降除集需静面预驱默鼠齐！（），："
-		"、。·：；！？（）【】"
-		"高级与边界切换模拟预览态未校准已正在中良过多快角度不足丢追踪完成"
-		"空间参考目标选择设备识别振动闪烁开始采样速度极慢算法标准时间对齐连续"
-		"需将固定在未检测到任何个二请先开启并连接保持紧贴两台画字自动旋转残差位置内点率"
-		"延迟超前校正手动参数微调偏航俯仰翻滚缩放比例复制当前粘贴几何重置清除配置确认"
-		"再次点击取消保存修改还原恢复原有操作失败成功理想待机待采集已达标详细日志关闭"
-		"面板后可使用鼠标离线状态切换栏基准被●份即护果柄此毫游照玩第米结维至"
-		"Δ“”勾口告控最满监窗警跳退钮首";
+	// ImFontAtlas::AddFontFromFileTTF 仅保存指针，必须在 Build() 之前保持有效
+	ImVector<ImWchar> g_regularRanges;
+	ImVector<ImWchar> g_compactRanges;
+	ImVector<ImWchar> g_nativeNameMergeRanges[static_cast<size_t>(Language::Count)];
+
+	const char *FindFirstExistingWindowsFont(const char *const *candidates, size_t count, char *buffer, size_t bufferSize)
+	{
+		char windowsDir[MAX_PATH];
+		const UINT len = GetWindowsDirectoryA(windowsDir, MAX_PATH);
+		if (len == 0 || len >= MAX_PATH)
+			return nullptr;
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			snprintf(buffer, bufferSize, "%s\\Fonts\\%s", windowsDir, candidates[i]);
+			if (GetFileAttributesA(buffer) != INVALID_FILE_ATTRIBUTES)
+				return buffer;
+		}
+		return nullptr;
+	}
+
+	const char *FindFontPathForLanguage(Language language, char *buffer, size_t bufferSize)
+	{
+		static const char *const kZhCnCandidates[] = { "msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc", "segoeui.ttf" };
+		static const char *const kZhTwCandidates[] = { "msjh.ttc", "msjh.ttf", "mingliub.ttc", "msyh.ttc", "segoeui.ttf" };
+		static const char *const kJaCandidates[] = { "YuGothM.ttc", "YuGothR.ttc", "meiryo.ttc", "msgothic.ttc", "msyh.ttc", "segoeui.ttf" };
+		static const char *const kKoCandidates[] = { "malgun.ttf", "gulim.ttc", "segoeui.ttf" };
+		static const char *const kWesternCandidates[] = { "segoeui.ttf", "arial.ttf", "tahoma.ttf", "msyh.ttc" };
+
+		switch (language)
+		{
+		case Language::ZhCn:
+			return FindFirstExistingWindowsFont(kZhCnCandidates, sizeof(kZhCnCandidates) / sizeof(kZhCnCandidates[0]), buffer, bufferSize);
+		case Language::ZhTw:
+			return FindFirstExistingWindowsFont(kZhTwCandidates, sizeof(kZhTwCandidates) / sizeof(kZhTwCandidates[0]), buffer, bufferSize);
+		case Language::Ja:
+			return FindFirstExistingWindowsFont(kJaCandidates, sizeof(kJaCandidates) / sizeof(kJaCandidates[0]), buffer, bufferSize);
+		case Language::Ko:
+			return FindFirstExistingWindowsFont(kKoCandidates, sizeof(kKoCandidates) / sizeof(kKoCandidates[0]), buffer, bufferSize);
+		case Language::En:
+		case Language::Es:
+		case Language::Fr:
+		case Language::De:
+		case Language::Ru:
+		case Language::Pt:
+		case Language::It:
+		default:
+			return FindFirstExistingWindowsFont(kWesternCandidates, sizeof(kWesternCandidates) / sizeof(kWesternCandidates[0]), buffer, bufferSize);
+		}
+	}
+
+	void BuildLanguageGlyphRanges(ImFontAtlas *fonts, Language language, bool includeExtendedRange, ImVector<ImWchar> &outRanges)
+	{
+		outRanges.clear();
+		ImFontAtlas::GlyphRangesBuilder builder;
+		builder.AddRanges(fonts->GetGlyphRangesDefault());
+		if (includeExtendedRange)
+		{
+			switch (language)
+			{
+			case Language::ZhCn:
+			case Language::ZhTw:
+				builder.AddRanges(fonts->GetGlyphRangesChineseSimplifiedCommon());
+				break;
+			case Language::Ja:
+				builder.AddRanges(fonts->GetGlyphRangesJapanese());
+				break;
+			case Language::Ko:
+				builder.AddRanges(fonts->GetGlyphRangesKorean());
+				break;
+			case Language::Ru:
+				builder.AddRanges(fonts->GetGlyphRangesCyrillic());
+				break;
+			case Language::En:
+			case Language::Es:
+			case Language::Fr:
+			case Language::De:
+			case Language::Pt:
+			case Language::It:
+			default:
+				break;
+			}
+		}
+		const std::string glyphText = CollectGlyphTextForLanguage(language);
+		builder.AddText(glyphText.c_str());
+		builder.BuildRanges(&outRanges);
+	}
+
+	bool NeedsNativeNameGlyphMerge(Language lang)
+	{
+		return lang != Language::En && lang != Language::De && lang != Language::It;
+	}
+
+	void PrepareNativeNameMergeRanges()
+	{
+		for (size_t i = 0; i < static_cast<size_t>(Language::Count); ++i)
+		{
+			const Language lang = static_cast<Language>(i);
+			g_nativeNameMergeRanges[i].clear();
+			if (!NeedsNativeNameGlyphMerge(lang))
+				continue;
+
+			ImFontAtlas::GlyphRangesBuilder builder;
+			const std::string nativeName = CollectLanguageNativeNameGlyphs(lang);
+			builder.AddText(nativeName.c_str());
+			builder.BuildRanges(&g_nativeNameMergeRanges[i]);
+		}
+	}
+
+	void MergeOtherLanguageNativeNames(ImFontAtlas *fonts, Language activeLanguage, float pixelSize)
+	{
+		for (size_t i = 0; i < static_cast<size_t>(Language::Count); ++i)
+		{
+			const Language other = static_cast<Language>(i);
+			if (other == activeLanguage || !NeedsNativeNameGlyphMerge(other))
+				continue;
+			if (g_nativeNameMergeRanges[i].empty())
+				continue;
+
+			char fontPath[MAX_PATH];
+			const char *resolved = FindFontPathForLanguage(other, fontPath, sizeof(fontPath));
+			if (!resolved || resolved[0] == '\0')
+				continue;
+
+			ImFontConfig mergeCfg;
+			mergeCfg.MergeMode = true;
+			mergeCfg.OversampleH = 2;
+			mergeCfg.OversampleV = 1;
+			fonts->AddFontFromFileTTF(resolved, pixelSize, &mergeCfg, g_nativeNameMergeRanges[i].Data);
+		}
+	}
 
 	ImU32 ColorU32(const ImVec4 &color, float alphaScale = 1.0f)
 	{
@@ -29,56 +149,83 @@ namespace
 		c.w *= alphaScale;
 		return ImGui::GetColorU32(c);
 	}
+}
 
-	// 将文本按可用宽度截断，超出部分以 "..." 收尾
-	void DrawTruncatedText(
-		ImDrawList *drawList,
-		ImFont *font,
-		float fontSize,
-		const ImVec2 &pos,
-		ImU32 color,
-		const char *text,
-		float maxWidth)
+void DrawTruncatedText(
+	ImDrawList *drawList,
+	ImFont *font,
+	float fontSize,
+	const ImVec2 &pos,
+	ImU32 color,
+	const char *text,
+	float maxWidth)
+{
+	if (!text || text[0] == '\0' || maxWidth <= 8.0f)
+		return;
+
+	const ImVec2 fullSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text);
+	if (fullSize.x <= maxWidth)
 	{
-		if (!text || text[0] == '\0' || maxWidth <= 8.0f)
-			return;
-
-		const ImVec2 fullSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text);
-		if (fullSize.x <= maxWidth)
-		{
-			drawList->AddText(font, fontSize, pos, color, text);
-			return;
-		}
-
-		const char *ellipsis = "...";
-		const float ellipsisWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, ellipsis).x;
-		const float targetWidth = (std::max)(0.0f, maxWidth - ellipsisWidth);
-
-		const char *end = text;
-		while (*end != '\0')
-		{
-			// 按 UTF-8 字符边界步进，避免截断多字节中文字符
-			const unsigned char c = static_cast<unsigned char>(*end);
-			int charLen = 1;
-			if ((c & 0xE0) == 0xC0) charLen = 2;
-			else if ((c & 0xF0) == 0xE0) charLen = 3;
-			else if ((c & 0xF8) == 0xF0) charLen = 4;
-
-			const char *next = end;
-			for (int i = 0; i < charLen && *next != '\0'; ++i)
-				++next;
-
-			const ImVec2 subSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text, next);
-			if (subSize.x > targetWidth)
-				break;
-			end = next;
-		}
-
-		if (end > text)
-			drawList->AddText(font, fontSize, pos, color, text, end);
-		const ImVec2 prefixSize = (end > text) ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text, end) : ImVec2(0.0f, 0.0f);
-		drawList->AddText(font, fontSize, ImVec2(pos.x + prefixSize.x, pos.y), color, ellipsis);
+		drawList->AddText(font, fontSize, pos, color, text);
+		return;
 	}
+
+	const char *ellipsis = "...";
+	const float ellipsisWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, ellipsis).x;
+	const float targetWidth = (std::max)(0.0f, maxWidth - ellipsisWidth);
+
+	const char *end = text;
+	while (*end != '\0')
+	{
+		// 按 UTF-8 字符边界步进，避免截断多字节字符
+		const unsigned char c = static_cast<unsigned char>(*end);
+		int charLen = 1;
+		if ((c & 0xE0) == 0xC0) charLen = 2;
+		else if ((c & 0xF0) == 0xE0) charLen = 3;
+		else if ((c & 0xF8) == 0xF0) charLen = 4;
+
+		const char *next = end;
+		for (int i = 0; i < charLen && *next != '\0'; ++i)
+			++next;
+
+		const ImVec2 subSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text, next);
+		if (subSize.x > targetWidth)
+			break;
+		end = next;
+	}
+
+	if (end > text)
+		drawList->AddText(font, fontSize, pos, color, text, end);
+	const ImVec2 prefixSize = (end > text) ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text, end) : ImVec2(0.0f, 0.0f);
+	drawList->AddText(font, fontSize, ImVec2(pos.x + prefixSize.x, pos.y), color, ellipsis);
+}
+
+void DrawGlobeIcon(
+	ImDrawList *drawList,
+	const ImVec2 &center,
+	float size,
+	ImU32 color)
+{
+	const float r = size * 0.44f;
+	const float stroke = 1.25f;
+	drawList->AddCircle(center, r, color, 20, stroke);
+	drawList->AddLine(ImVec2(center.x - r, center.y), ImVec2(center.x + r, center.y), color, stroke);
+	drawList->AddLine(ImVec2(center.x, center.y - r), ImVec2(center.x, center.y + r), color, stroke);
+
+	// 绘制左右对称椭圆经线
+	const int segs = 12;
+	ImVec2 leftPts[13];
+	ImVec2 rightPts[13];
+	for (int i = 0; i <= segs; ++i)
+	{
+		const float theta = -3.1415926f * 0.5f + (static_cast<float>(i) / static_cast<float>(segs)) * 3.1415926f;
+		const float dx = std::cos(theta) * r * 0.48f;
+		const float dy = std::sin(theta) * r;
+		leftPts[i] = ImVec2(center.x - dx, center.y + dy);
+		rightPts[i] = ImVec2(center.x + dx, center.y + dy);
+	}
+	drawList->AddPolyline(leftPts, segs + 1, color, false, stroke);
+	drawList->AddPolyline(rightPts, segs + 1, color, false, stroke);
 }
 
 UIFonts &GetUIFonts()
@@ -86,61 +233,46 @@ UIFonts &GetUIFonts()
 	return g_uiFonts;
 }
 
-const ImWchar *GetCommonUIGlyphRanges(ImFontAtlas *fonts)
-{
-	static ImVector<ImWchar> ranges;
-	static bool built = false;
-	if (!built)
-	{
-		ImFontAtlas::GlyphRangesBuilder builder;
-		builder.AddRanges(fonts->GetGlyphRangesChineseSimplifiedCommon());
-		builder.AddText(kAllUIChineseChars);
-		builder.BuildRanges(&ranges);
-		built = true;
-	}
-	return ranges.Data;
-}
-
-const ImWchar *GetCompactUIGlyphRanges(ImFontAtlas *fonts)
-{
-	static ImVector<ImWchar> ranges;
-	static bool built = false;
-	if (!built)
-	{
-		ImFontAtlas::GlyphRangesBuilder builder;
-		builder.AddRanges(fonts->GetGlyphRangesDefault());
-		builder.AddText(kAllUIChineseChars);
-		builder.BuildRanges(&ranges);
-		built = true;
-	}
-	return ranges.Data;
-}
-
-void LoadUIFonts(ImFontAtlas *fonts, const char *cjkFontPath)
+void LoadUIFonts(ImFontAtlas *fonts, Language language)
 {
 	if (!fonts)
 		return;
 
-	if (cjkFontPath != nullptr && cjkFontPath[0] != '\0')
+	PrepareNativeNameMergeRanges();
+
+	char fontPath[MAX_PATH];
+	const char *resolvedPath = FindFontPathForLanguage(language, fontPath, sizeof(fontPath));
+
+	if (resolvedPath != nullptr && resolvedPath[0] != '\0')
 	{
+		BuildLanguageGlyphRanges(fonts, language, true, g_regularRanges);
+		BuildLanguageGlyphRanges(fonts, language, false, g_compactRanges);
+
 		ImFontConfig regularCfg;
 		regularCfg.OversampleH = 2;
 		regularCfg.OversampleV = 1;
-		g_uiFonts.regular = fonts->AddFontFromFileTTF(cjkFontPath, 20.0f, &regularCfg, GetCommonUIGlyphRanges(fonts));
+		g_uiFonts.regular = fonts->AddFontFromFileTTF(resolvedPath, 20.0f, &regularCfg, g_regularRanges.Data);
+		MergeOtherLanguageNativeNames(fonts, language, 20.0f);
 
 		ImFontConfig compactCfg;
 		compactCfg.OversampleH = 2;
 		compactCfg.OversampleV = 1;
-		g_uiFonts.heading = fonts->AddFontFromFileTTF(cjkFontPath, 26.0f, &compactCfg, GetCompactUIGlyphRanges(fonts));
-		g_uiFonts.small = fonts->AddFontFromFileTTF(cjkFontPath, 16.0f, &compactCfg, GetCompactUIGlyphRanges(fonts));
+		g_uiFonts.heading = fonts->AddFontFromFileTTF(resolvedPath, 26.0f, &compactCfg, g_compactRanges.Data);
+
+		g_uiFonts.small = fonts->AddFontFromFileTTF(resolvedPath, 16.0f, &compactCfg, g_compactRanges.Data);
+		MergeOtherLanguageNativeNames(fonts, language, 16.0f);
 	}
 	else
 	{
-		// 未检测到系统中文字体时回退至内置字体，确保三档字号指针有效
+		// 未检测到系统字体时回退至内置字体，确保三档字号指针有效
 		g_uiFonts.regular = fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 20.0f);
+		MergeOtherLanguageNativeNames(fonts, Language::En, 20.0f);
 		g_uiFonts.heading = fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 26.0f);
 		g_uiFonts.small = fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 16.0f);
+		MergeOtherLanguageNativeNames(fonts, Language::En, 16.0f);
 	}
+
+	ImGui::GetIO().FontDefault = g_uiFonts.regular;
 }
 
 void ApplyFlatTheme()
@@ -336,14 +468,22 @@ bool DrawSegmentedControl(
 				4.0f);
 		}
 
-		const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, labels[i]);
-		const ImVec2 textPos(
-			segPos.x + (segWidth - textSize.x) * 0.5f,
-			segPos.y + (segHeight - textSize.y) * 0.5f);
 		const ImVec4 textColor = isSelected
 			? ImVec4(1.0f, 1.0f, 1.0f, 1.0f)
 			: (hovered ? UIColors::TextPrimary : UIColors::TextSecondary);
-		drawList->AddText(font, fontSize, textPos, ColorU32(textColor), labels[i]);
+		const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, labels[i]);
+		if (textSize.x <= segWidth - 6.0f)
+		{
+			const ImVec2 textPos(
+				segPos.x + (segWidth - textSize.x) * 0.5f,
+				segPos.y + (segHeight - textSize.y) * 0.5f);
+			drawList->AddText(font, fontSize, textPos, ColorU32(textColor), labels[i]);
+		}
+		else
+		{
+			const ImVec2 textPos(segPos.x + 3.0f, segPos.y + (segHeight - textSize.y) * 0.5f);
+			DrawTruncatedText(drawList, font, fontSize, textPos, ColorU32(textColor), labels[i], segWidth - 6.0f);
+		}
 	}
 	ImGui::PopID();
 
@@ -521,15 +661,15 @@ bool DrawDeviceRow(
 	const ImU32 iconColor = ColorU32(selected ? UIColors::Accent : UIColors::TextSecondary);
 	DrawDeviceIcon(drawList, iconCenter, 22.0f, iconType, iconColor);
 
-	// 右侧追踪状态灯
-	const float statusZoneWidth = 52.0f;
+	// 右侧追踪状态灯（根据当前语言状态词动态留出宽度）
+	ImFont *smallFont = g_uiFonts.small ? g_uiFonts.small : ImGui::GetFont();
+	const char *statusText = trackingValid ? Tr(TextId::DeviceTrackingValid) : Tr(TextId::DeviceTrackingOffline);
+	const ImVec2 statusSize = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, statusText);
+	const float statusZoneWidth = (std::max)(52.0f, statusSize.x + 32.0f);
 	const ImVec2 dotCenter(pos.x + width - 16.0f, pos.y + rowHeight * 0.5f);
 	const ImVec4 dotColor = trackingValid ? UIColors::Success : UIColors::TextDisabled;
 	drawList->AddCircleFilled(dotCenter, 4.0f, ColorU32(dotColor), 12);
 
-	ImFont *smallFont = g_uiFonts.small ? g_uiFonts.small : ImGui::GetFont();
-	const char *statusText = trackingValid ? "正常" : "离线";
-	const ImVec2 statusSize = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, statusText);
 	drawList->AddText(
 		smallFont,
 		smallFont->FontSize,
@@ -538,7 +678,7 @@ bool DrawDeviceRow(
 		statusText);
 
 	const float textX = pos.x + 48.0f;
-	const float textMaxWidth = (std::max)(40.0f, width - 48.0f - statusZoneWidth - 16.0f);
+	const float textMaxWidth = (std::max)(40.0f, width - 48.0f - statusZoneWidth - 8.0f);
 
 	ImFont *regularFont = g_uiFonts.regular ? g_uiFonts.regular : ImGui::GetFont();
 	const float regularSize = regularFont->FontSize;
@@ -546,7 +686,7 @@ bool DrawDeviceRow(
 	const float blockHeight = regularSize + smallSize + 2.0f;
 	const float textTop = pos.y + (rowHeight - blockHeight) * 0.5f;
 
-	const char *displayModel = (model && model[0] != '\0') ? model : "未知设备";
+	const char *displayModel = (model && model[0] != '\0') ? model : Tr(TextId::UnknownDevice);
 	const char *displaySerial = (serial && serial[0] != '\0') ? serial : "-";
 
 	DrawTruncatedText(
@@ -587,27 +727,28 @@ void DrawAlignmentFlowBar(const char *refSystem, const char *targetSystem, float
 	const float smallSize = smallFont->FontSize;
 	const float midY = pos.y + barHeight * 0.5f;
 
-	const char *refDisplay = (refSystem && refSystem[0] != '\0') ? refSystem : "未选择";
-	const char *tgtDisplay = (targetSystem && targetSystem[0] != '\0') ? targetSystem : "未检测到";
+	const char *refDisplay = (refSystem && refSystem[0] != '\0') ? refSystem : Tr(TextId::Unselected);
+	const char *tgtDisplay = (targetSystem && targetSystem[0] != '\0') ? targetSystem : Tr(TextId::NotDetected);
 
-	char leftBuf[96];
-	char rightBuf[96];
-	snprintf(leftBuf, sizeof(leftBuf), "基准: %s", refDisplay);
-	snprintf(rightBuf, sizeof(rightBuf), "目标: %s", tgtDisplay);
+	const std::string leftStr = TrFormat(TextId::FlowRefPrefix, refDisplay);
+	const std::string rightStr = TrFormat(TextId::FlowTargetPrefix, tgtDisplay);
 
+	// 中央扁平左向箭头（表示目标空间对齐到参考基准）
+	const char *midTag = Tr(TextId::FlowAlignTo);
+	const ImVec2 midTagSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, midTag);
 	const float halfWidth = width * 0.5f;
+	const float midReserve = (std::max)(68.0f, midTagSize.x * 0.5f + 20.0f);
+	const float sideMaxW = (std::max)(40.0f, halfWidth - midReserve);
+
 	DrawTruncatedText(
 		drawList,
 		smallFont,
 		smallSize,
 		ImVec2(pos.x + 14.0f, midY - smallSize * 0.5f),
 		ColorU32(UIColors::TextPrimary),
-		leftBuf,
-		halfWidth - 68.0f);
+		leftStr.c_str(),
+		sideMaxW);
 
-	// 中央扁平左向箭头（表示目标空间对齐到参考基准）
-	const char *midTag = "对齐至";
-	const ImVec2 midTagSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, midTag);
 	const float centerX = pos.x + halfWidth;
 
 	drawList->AddText(
@@ -630,11 +771,10 @@ void DrawAlignmentFlowBar(const char *refSystem, const char *targetSystem, float
 		ImVec2(centerX - arrowHalf + 8.0f, arrowY + 4.0f),
 		ColorU32(UIColors::Accent));
 
-	const ImVec2 rightSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, rightBuf);
-	const float rightMaxW = halfWidth - 68.0f;
-	const float rightStartX = (rightSize.x < rightMaxW)
+	const ImVec2 rightSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, rightStr.c_str());
+	const float rightStartX = (rightSize.x < sideMaxW)
 		? (pos.x + width - 14.0f - rightSize.x)
-		: (centerX + 54.0f);
+		: (centerX + midReserve - 14.0f);
 
 	DrawTruncatedText(
 		drawList,
@@ -642,8 +782,8 @@ void DrawAlignmentFlowBar(const char *refSystem, const char *targetSystem, float
 		smallSize,
 		ImVec2(rightStartX, midY - smallSize * 0.5f),
 		ColorU32(UIColors::TextPrimary),
-		rightBuf,
-		rightMaxW);
+		rightStr.c_str(),
+		sideMaxW);
 }
 
 void DrawThreeStepGuide(float width)
@@ -662,7 +802,11 @@ void DrawThreeStepGuide(float width)
 	ImFont *smallFont = g_uiFonts.small ? g_uiFonts.small : ImGui::GetFont();
 	const float smallSize = smallFont->FontSize;
 
-	const char *titles[3] = { "1. 紧贴设备", "2. 慢画 8 字", "3. 自动对齐" };
+	const char *titles[3] = {
+		Tr(TextId::GuideStep1),
+		Tr(TextId::GuideStep2),
+		Tr(TextId::GuideStep3)
+	};
 	const float colW = width / 3.0f;
 
 	for (int i = 0; i < 3; ++i)
@@ -706,13 +850,28 @@ void DrawThreeStepGuide(float width)
 			drawList->AddPolyline(check, 3, ColorU32(UIColors::Success), false, 2.0f);
 		}
 
+		const float maxLabelW = (std::max)(40.0f, colW - 14.0f);
 		const ImVec2 labelSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, titles[i]);
-		drawList->AddText(
-			smallFont,
-			smallSize,
-			ImVec2(cx - labelSize.x * 0.5f, pos.y + 62.0f),
-			ColorU32(UIColors::TextSecondary),
-			titles[i]);
+		if (labelSize.x <= maxLabelW)
+		{
+			drawList->AddText(
+				smallFont,
+				smallSize,
+				ImVec2(cx - labelSize.x * 0.5f, pos.y + 62.0f),
+				ColorU32(UIColors::TextSecondary),
+				titles[i]);
+		}
+		else
+		{
+			DrawTruncatedText(
+				drawList,
+				smallFont,
+				smallSize,
+				ImVec2(cx - maxLabelW * 0.5f, pos.y + 62.0f),
+				ColorU32(UIColors::TextSecondary),
+				titles[i],
+				maxLabelW);
+		}
 
 		if (i < 2)
 		{
@@ -803,11 +962,12 @@ void DrawSpeedGauge(double angularSpeedDegPerSec, CalibrationSpeedState speedSta
 	const float smallSize = smallFont->FontSize;
 	const float labelY = barY + barHeight + 6.0f;
 
-	drawList->AddText(smallFont, smallSize, ImVec2(x0, labelY), ColorU32(UIColors::TextSecondary), "过慢");
-	const char *goodText = "理想区间";
+	const char *slowText = Tr(TextId::SpeedStateTooSlow);
+	drawList->AddText(smallFont, smallSize, ImVec2(x0, labelY), ColorU32(UIColors::TextSecondary), slowText);
+	const char *goodText = Tr(TextId::SpeedGaugeIdealZone);
 	const ImVec2 goodSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, goodText);
 	drawList->AddText(smallFont, smallSize, ImVec2((x1 + x2) * 0.5f - goodSize.x * 0.5f, labelY), ColorU32(UIColors::Success), goodText);
-	const char *fastText = "过快";
+	const char *fastText = Tr(TextId::SpeedStateTooFast);
 	const ImVec2 fastSize = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, fastText);
 	drawList->AddText(smallFont, smallSize, ImVec2(x3 - fastSize.x, labelY), ColorU32(UIColors::TextSecondary), fastText);
 }

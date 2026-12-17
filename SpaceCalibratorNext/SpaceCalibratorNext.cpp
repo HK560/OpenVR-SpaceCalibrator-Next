@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "Calibration.h"
 #include "Configuration.h"
+#include "Localization.h"
 #include "UIStyle.h"
 #include "UserInterface.h"
 
@@ -59,28 +60,30 @@ static int fboTextureWidth = 0, fboTextureHeight = 0;
 
 static char cwd[MAX_PATH];
 
-// 查找系统中可显示中文的字体，优先使用微软雅黑，缺失时回退到黑体/宋体
-static const char *FindCJKFontPath(char *buffer, size_t bufferSize)
+static std::wstring Utf8ToWide(const std::string &utf8)
 {
-	static const char *candidates[] = {
-		"\\Fonts\\msyh.ttc",
-		"\\Fonts\\msyh.ttf",
-		"\\Fonts\\simhei.ttf",
-		"\\Fonts\\simsun.ttc",
-	};
+	if (utf8.empty())
+		return std::wstring();
+	const int len = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
+	if (len <= 0)
+		return std::wstring();
+	std::wstring wide(static_cast<size_t>(len), L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, &wide[0], len);
+	if (!wide.empty() && wide.back() == L'\0')
+		wide.pop_back();
+	return wide;
+}
 
-	char windowsDir[MAX_PATH];
-	UINT len = GetWindowsDirectoryA(windowsDir, MAX_PATH);
-	if (len == 0 || len >= MAX_PATH)
-		return nullptr;
+static void RebuildUIFontsIfNeeded()
+{
+	if (!ConsumeLocalizationFontsDirty())
+		return;
 
-	for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i)
-	{
-		sprintf_s(buffer, bufferSize, "%s%s", windowsDir, candidates[i]);
-		if (GetFileAttributesA(buffer) != INVALID_FILE_ATTRIBUTES)
-			return buffer;
-	}
-	return nullptr;
+	ImGuiIO &io = ImGui::GetIO();
+	io.Fonts->Clear();
+	LoadUIFonts(io.Fonts, GetActiveLanguage());
+	ImGui_ImplOpenGL3_DestroyFontsTexture();
+	ImGui_ImplOpenGL3_CreateFontsTexture();
 }
 
 void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
@@ -100,7 +103,7 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 
 	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "Space Calibrator Next", NULL, NULL);
 	if (!glfwWindow)
-		throw std::runtime_error("Failed to create window");
+		throw std::runtime_error(Tr(TextId::ErrWindowCreateFailed));
 
 	glfwMakeContextCurrent(glfwWindow);
 	glfwSwapInterval(1);
@@ -119,9 +122,8 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 	io.IniFilename = nullptr;
-	char cjkFontPath[MAX_PATH];
-	const char *fontPath = FindCJKFontPath(cjkFontPath, sizeof(cjkFontPath));
-	LoadUIFonts(io.Fonts, fontPath);
+	LoadUIFonts(io.Fonts, GetActiveLanguage());
+	ConsumeLocalizationFontsDirty();
 
 	ImGui_ImplGlfw_InitForOpenGL(glfwWindow, true);
 	ImGui_ImplOpenGL3_Init("#version 330");
@@ -143,7 +145,7 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 
 	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 	{
-		throw std::runtime_error("OpenGL framebuffer incomplete");
+		throw std::runtime_error(Tr(TextId::ErrFramebufferIncomplete));
 	}
 }
 
@@ -159,11 +161,11 @@ void TryCreateVROverlay()
 
 	if (error == vr::VROverlayError_KeyInUse)
 	{
-		throw std::runtime_error("已有另一个 Space Calibrator Next 实例正在运行");
+		throw std::runtime_error(Tr(TextId::ErrAnotherInstanceRunning));
 	}
 	else if (error != vr::VROverlayError_None)
 	{
-		throw std::runtime_error("创建 VR 面板失败：" + std::string(vr::VROverlay()->GetOverlayErrorNameFromEnum(error)));
+		throw std::runtime_error(TrFormat(TextId::ErrCreateOverlayFailedFmt, vr::VROverlay()->GetOverlayErrorNameFromEnum(error)));
 	}
 
 	vr::VROverlay()->SetOverlayWidthInMeters(overlayMainHandle, 3.0f);
@@ -182,10 +184,10 @@ void ActivateMultipleDrivers()
 
 	if (vrSettingsError != vr::VRSettingsError_None)
 	{
-		std::string err = "无法读取 \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" 设置："
-			+ vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError);
-
-		throw std::runtime_error(err);
+		throw std::runtime_error(TrFormat(
+			TextId::ErrReadSteamVRSettingFmt,
+			vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool,
+			vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError)));
 	}
 
 	if (!enabled)
@@ -193,10 +195,10 @@ void ActivateMultipleDrivers()
 		vr::VRSettings()->SetBool(vr::k_pch_SteamVR_Section, vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool, true, &vrSettingsError);
 		if (vrSettingsError != vr::VRSettingsError_None)
 		{
-			std::string err = "无法设置 \"" + std::string(vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool) + "\" 设置："
-				+ vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError);
-
-			throw std::runtime_error(err);
+			throw std::runtime_error(TrFormat(
+				TextId::ErrWriteSteamVRSettingFmt,
+				vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool,
+				vr::VRSettings()->GetSettingsErrorNameFromEnum(vrSettingsError)));
 		}
 
 		std::cerr << "Enabled \"" << vr::k_pch_SteamVR_ActivateMultipleDrivers_Bool << "\" setting" << std::endl;
@@ -214,20 +216,20 @@ void InitVR()
 	if (initError != vr::VRInitError_None)
 	{
 		auto error = vr::VR_GetVRInitErrorAsEnglishDescription(initError);
-		throw std::runtime_error("OpenVR 错误：" + std::string(error));
+		throw std::runtime_error(TrFormat(TextId::ErrOpenVRInitFmt, error));
 	}
 
 	if (!vr::VR_IsInterfaceVersionValid(vr::IVRSystem_Version))
 	{
-		throw std::runtime_error("OpenVR 错误：IVRSystem_Version 版本过旧");
+		throw std::runtime_error(TrFormat(TextId::ErrOpenVRInterfaceOutdatedFmt, "IVRSystem_Version"));
 	}
 	else if (!vr::VR_IsInterfaceVersionValid(vr::IVRSettings_Version))
 	{
-		throw std::runtime_error("OpenVR 错误：IVRSettings_Version 版本过旧");
+		throw std::runtime_error(TrFormat(TextId::ErrOpenVRInterfaceOutdatedFmt, "IVRSettings_Version"));
 	}
 	else if (!vr::VR_IsInterfaceVersionValid(vr::IVROverlay_Version))
 	{
-		throw std::runtime_error("OpenVR 错误：IVROverlay_Version 版本过旧");
+		throw std::runtime_error(TrFormat(TextId::ErrOpenVRInterfaceOutdatedFmt, "IVROverlay_Version"));
 	}
 
 	ActivateMultipleDrivers();
@@ -317,6 +319,7 @@ void RunLoop()
 
 		ImGui::GetIO().DisplaySize = ImVec2((float) fboTextureWidth, (float) fboTextureHeight);
 
+		RebuildUIFontsIfNeeded();
 		ImGui_ImplGlfw_SetReadMouseFromGlfw(!dashboardVisible);
 		ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
@@ -379,6 +382,7 @@ void RunPreviewLoop()
 
 		ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(fboTextureWidth), static_cast<float>(fboTextureHeight));
 
+		RebuildUIFontsIfNeeded();
 		ImGui_ImplGlfw_SetReadMouseFromGlfw(true);
 		ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
@@ -449,6 +453,7 @@ void RunPreviewCapture(const std::wstring &outDir)
 	for (size_t i = 0; i < sizeof(scenes) / sizeof(scenes[0]); ++i)
 	{
 		SetPreviewState(scenes[i].presetIndex, scenes[i].tabIndex);
+		RebuildUIFontsIfNeeded();
 
 		// 连续渲染多帧确保弹窗与自动布局稳定
 		for (int frame = 0; frame < 4; ++frame)
@@ -487,6 +492,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	bool previewMode = false;
 	bool previewCaptureMode = false;
 	std::wstring captureOutDir;
+	std::string cliLanguagePref;
 
 	int argc = 0;
 	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -503,6 +509,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 				previewCaptureMode = true;
 				captureOutDir = argv[++i];
 			}
+			else if (lstrcmpW(argv[i], L"-lang") == 0 && (i + 1) < argc)
+			{
+				const std::wstring wideLang = argv[++i];
+				const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, wideLang.c_str(), -1, nullptr, 0, nullptr, nullptr);
+				if (utf8Len > 1)
+				{
+					cliLanguagePref.assign(static_cast<size_t>(utf8Len - 1), '\0');
+					WideCharToMultiByte(CP_UTF8, 0, wideLang.c_str(), -1, &cliLanguagePref[0], utf8Len, nullptr, nullptr);
+				}
+			}
 		}
 		LocalFree(argv);
 	}
@@ -510,13 +526,21 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	if (!previewMode && !previewCaptureMode)
 		HandleCommandLine(lpCmdLine);
 
+	const std::string initialLanguagePref = !cliLanguagePref.empty()
+		? NormalizeLanguagePreference(cliLanguagePref)
+		: ((previewMode || previewCaptureMode) ? std::string("auto") : LoadSavedLanguagePreference());
+	SetLanguagePreference(initialLanguagePref);
+	CalCtx.languagePreference = GetLanguagePreference();
+
 #ifdef DEBUG_LOGS
 	CreateConsole();
 #endif
 
 	if (!glfwInit())
 	{
-		MessageBox(nullptr, L"GLFW 初始化失败", L"", 0);
+		const std::wstring msg = Utf8ToWide(Tr(TextId::ErrGlfwInitFailed));
+		const std::wstring title = Utf8ToWide(Tr(TextId::ErrRuntimeTitle));
+		MessageBoxW(nullptr, msg.c_str(), title.c_str(), 0);
 		return 0;
 	}
 
@@ -557,10 +581,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	catch (std::runtime_error &e)
 	{
 		std::cerr << "Runtime error: " << e.what() << std::endl;
-		wchar_t message[1024];
-		// 错误信息以 UTF-8 保存，需显式按 UTF-8 转换为宽字符，避免中文乱码
-		MultiByteToWideChar(CP_UTF8, 0, e.what(), -1, message, (int)(sizeof(message) / sizeof(message[0])));
-		MessageBox(nullptr, message, L"运行时错误", 0);
+		// 错误信息以 UTF-8 保存，需显式按 UTF-8 转换为宽字符，避免乱码
+		const std::wstring message = Utf8ToWide(e.what());
+		const std::wstring title = Utf8ToWide(Tr(TextId::ErrRuntimeTitle));
+		MessageBoxW(nullptr, message.c_str(), title.c_str(), 0);
 	}
 
 	if (glfwWindow)

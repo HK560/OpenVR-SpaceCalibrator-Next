@@ -1,5 +1,6 @@
 #include "CalibrationProfile.h"
 #include "CalibrationMath.h"
+#include "Localization.h"
 
 #include <picojson.h>
 
@@ -235,6 +236,9 @@ namespace
 				? CalibrationAlgorithm::TimeAligned
 				: CalibrationAlgorithm::Original;
 		}
+		std::string language;
+		if (GetString(object, "language", language))
+			settings.language = NormalizeLanguagePreference(language);
 		return true;
 	}
 }
@@ -308,6 +312,7 @@ bool SerializeProfiles(
 		SetString(settingsObject, "target_device_serial", settings.targetDeviceSerial);
 		SetString(settingsObject, "calibration_algorithm",
 			settings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned ? "time_aligned" : "original");
+		SetString(settingsObject, "language", NormalizeLanguagePreference(settings.language));
 		picojson::value settingsValue;
 		settingsValue.set<picojson::object>(settingsObject);
 		entries.push_back(settingsValue);

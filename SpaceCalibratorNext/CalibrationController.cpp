@@ -1,4 +1,5 @@
 #include "CalibrationController.h"
+#include "Localization.h"
 
 #include <algorithm>
 #include <cmath>
@@ -116,7 +117,7 @@ namespace
 			if (ctx.continuousCalibration && ctx.validProfile && !ctx.enabled)
 			{
 				ctx.continuousTelemetry.paused = true;
-				ctx.continuousStatusMessage = "连续校准已暂停：参考头显未连接";
+				ctx.continuousStatusMessage = Tr(TextId::ContStatusPausedHmd);
 				if (ctx.continuousTelemetry.lastLoggedPauseMessage != ctx.continuousStatusMessage)
 				{
 					ctx.continuousTelemetry.lastLoggedPauseMessage = ctx.continuousStatusMessage;
@@ -132,7 +133,7 @@ namespace
 		if (ctx.continuousReferenceSerial.empty() || ctx.continuousTargetSerial.empty())
 		{
 			SuspendContinuous(ctx, false);
-			ctx.continuousStatusMessage = "连续校准已暂停：缺少绑定设备序列号";
+			ctx.continuousStatusMessage = Tr(TextId::ContStatusPausedMissingSerial);
 			ctx.continuousTelemetry.paused = true;
 			if (ctx.continuousTelemetry.lastLoggedPauseMessage != ctx.continuousStatusMessage)
 			{
@@ -152,7 +153,7 @@ namespace
 		if (referenceId == kInvalidDeviceId || targetId == kInvalidDeviceId)
 		{
 			SuspendContinuous(ctx, false);
-			ctx.continuousStatusMessage = "连续校准已暂停：未找到绑定的设备";
+			ctx.continuousStatusMessage = Tr(TextId::ContStatusPausedDeviceNotFound);
 			ctx.continuousTelemetry.paused = true;
 			ctx.continuousTelemetry.referenceTracking = (referenceId != kInvalidDeviceId);
 			ctx.continuousTelemetry.targetTracking = (targetId != kInvalidDeviceId);
@@ -177,7 +178,7 @@ namespace
 			ctx.continuous.SetEnabled(true);
 			ctx.continuousInitialized = true;
 			ctx.continuousActive = true;
-			ctx.continuousStatusMessage = "连续校准：运行中";
+			ctx.continuousStatusMessage = Tr(TextId::ContStatusRunning);
 
 			ContinuousLiveTelemetry &ct = ctx.continuousTelemetry;
 			if (ct.startTime < 0.0)
@@ -190,7 +191,7 @@ namespace
 			ct.AppendLog(
 				ct.uptimeSeconds,
 				ContinuousLiveTelemetry::LogEntry::Info,
-				"持续校准已启动，开始采集滑动窗口样本");
+				Tr(TextId::ContLogStarted));
 		}
 
 		if (!ctx.continuousActive)
@@ -233,7 +234,6 @@ namespace
 				ct.lastInputSamples = outcome.incrementalResult.quality.inputCount;
 			}
 
-			char logBuf[256];
 			switch (outcome.status)
 			{
 			case ContinuousSolveStatus::Updated:
@@ -243,47 +243,49 @@ namespace
 				actions.applyProfile = true;
 				actions.transformCommands = BuildProfileCommands(ctx, snapshot);
 				ctx.timeLastScan = time;
-				ctx.continuousStatusMessage = "连续校准：已平滑更新";
+				ctx.continuousStatusMessage = Tr(TextId::ContStatusUpdated);
 				++ct.updateCount;
 				ct.lastUpdateTime = time;
 				ct.lastUpdateElapsedSeconds = 0.0;
 				ct.lastLoggedSolveStatus = ContinuousSolveStatus::Updated;
-				snprintf(
-					logBuf, sizeof(logBuf),
-					"平滑更新：Δ旋转 %.3f°，Δ位移 %.2f mm（残差 %.3f° / %.2f mm，内点 %d/%d）",
-					outcome.deltaRotationDeg,
-					outcome.deltaTranslationMm,
-					ct.lastRotRmsDeg,
-					ct.lastPosRmsMm,
-					ct.lastInliers,
-					ct.lastInputSamples);
-				ct.AppendLog(ct.uptimeSeconds, ContinuousLiveTelemetry::LogEntry::Success, logBuf);
+				ct.AppendLog(
+					ct.uptimeSeconds,
+					ContinuousLiveTelemetry::LogEntry::Success,
+					TrFormat(
+						TextId::ContLogUpdatedFmt,
+						outcome.deltaRotationDeg,
+						outcome.deltaTranslationMm,
+						ct.lastRotRmsDeg,
+						ct.lastPosRmsMm,
+						ct.lastInliers,
+						ct.lastInputSamples));
 				break;
 			}
 			case ContinuousSolveStatus::RejectedLargeIncrement:
-				ctx.continuousStatusMessage = "连续校准：检测到突变，已拒绝更新";
+				ctx.continuousStatusMessage = Tr(TextId::ContStatusRejected);
 				++ct.rejectCount;
 				ct.lastLoggedSolveStatus = ContinuousSolveStatus::RejectedLargeIncrement;
-				snprintf(
-					logBuf, sizeof(logBuf),
-					"检测到较大跳变（Δ旋转 %.2f°，Δ位移 %.1f mm），已拒绝本次更新",
-					outcome.deltaRotationDeg,
-					outcome.deltaTranslationMm);
-				ct.AppendLog(ct.uptimeSeconds, ContinuousLiveTelemetry::LogEntry::Warning, logBuf);
+				ct.AppendLog(
+					ct.uptimeSeconds,
+					ContinuousLiveTelemetry::LogEntry::Warning,
+					TrFormat(
+						TextId::ContLogRejectedFmt,
+						outcome.deltaRotationDeg,
+						outcome.deltaTranslationMm));
 				break;
 			case ContinuousSolveStatus::Invalid:
-				ctx.continuousStatusMessage = "连续校准：样本质量不足，已保持当前校准";
+				ctx.continuousStatusMessage = Tr(TextId::ContStatusInvalid);
 				if (ct.lastLoggedSolveStatus != ContinuousSolveStatus::Invalid)
 				{
 					ct.lastLoggedSolveStatus = ContinuousSolveStatus::Invalid;
 					ct.AppendLog(
 						ct.uptimeSeconds,
 						ContinuousLiveTelemetry::LogEntry::Warning,
-						"滑窗样本方向覆盖或质量不足，保持当前校准");
+						Tr(TextId::ContLogInvalid));
 				}
 				break;
 			case ContinuousSolveStatus::NoChange:
-				ctx.continuousStatusMessage = "连续校准：运行中";
+				ctx.continuousStatusMessage = Tr(TextId::ContStatusRunning);
 				ct.lastLoggedSolveStatus = ContinuousSolveStatus::NoChange;
 				break;
 			case ContinuousSolveStatus::NotReady:
@@ -301,7 +303,7 @@ namespace
 			ct.AppendLog(
 				ct.uptimeSeconds,
 				ContinuousLiveTelemetry::LogEntry::Info,
-				"已自动保存平滑修正后的空间配置");
+				Tr(TextId::ContLogPersisted));
 		}
 	}
 
@@ -432,28 +434,28 @@ namespace
 		{
 			t.guidance = CalibrationGuidance::TrackingLost;
 			if (!t.referenceTracking && !t.targetTracking)
-				t.guidanceTitle = "参考与目标设备均丢失追踪";
+				t.guidanceTitle = Tr(TextId::GuidanceTrackingLostBothTitle);
 			else if (!t.referenceTracking)
-				t.guidanceTitle = "参考设备丢失追踪";
+				t.guidanceTitle = Tr(TextId::GuidanceTrackingLostRefTitle);
 			else
-				t.guidanceTitle = "目标设备丢失追踪";
-			t.guidanceDetail = "请确保设备处于追踪视野内，等待恢复";
+				t.guidanceTitle = Tr(TextId::GuidanceTrackingLostTargetTitle);
+			t.guidanceDetail = Tr(TextId::GuidanceTrackingLostDetail);
 			return;
 		}
 
 		if (settling)
 		{
 			t.guidance = CalibrationGuidance::Preparing;
-			t.guidanceTitle = "正在初始化校准";
-			t.guidanceDetail = "请保持两台设备紧贴稳定";
+			t.guidanceTitle = Tr(TextId::GuidancePreparingTitle);
+			t.guidanceDetail = Tr(TextId::GuidancePreparingDetail);
 			return;
 		}
 
 		if (t.speedState == CalibrationSpeedState::TooFast)
 		{
 			t.guidance = CalibrationGuidance::MoveTooFast;
-			t.guidanceTitle = "动作过快，请放慢速度";
-			t.guidanceDetail = "速度过快会放大追踪延迟误差，请平稳缓慢转动";
+			t.guidanceTitle = Tr(TextId::GuidanceTooFastTitle);
+			t.guidanceDetail = Tr(TextId::GuidanceTooFastDetail);
 			return;
 		}
 
@@ -465,14 +467,14 @@ namespace
 				failure == CalibrationFailure::IllConditionedTranslation)
 			{
 				t.guidance = CalibrationGuidance::NeedMoreAngles;
-				t.guidanceTitle = "转动方向较单一，请多方向转动";
-				t.guidanceDetail = "不要只在同一平面画圈，请加入倾斜与翻转动作";
+				t.guidanceTitle = Tr(TextId::GuidanceSingleAxisTitle);
+				t.guidanceDetail = Tr(TextId::GuidanceSingleAxisDetail);
 			}
 			else
 			{
 				t.guidance = CalibrationGuidance::SolveRetrying;
 				t.guidanceTitle = FailureReasonText(failure);
-				t.guidanceDetail = "正在继续采集并自动重试，请紧握设备缓慢画 8 字";
+				t.guidanceDetail = Tr(TextId::GuidanceRetryingDetail);
 			}
 			return;
 		}
@@ -483,13 +485,13 @@ namespace
 			t.guidance = CalibrationGuidance::NeedMoreAngles;
 			if (t.primaryAxisSpreadDeg < 10.0)
 			{
-				t.guidanceTitle = "转动幅度偏小，请加大转动角度";
-				t.guidanceDetail = "请扩大画 8 字幅度，覆盖更多姿态方向";
+				t.guidanceTitle = Tr(TextId::GuidanceSmallMotionTitle);
+				t.guidanceDetail = Tr(TextId::GuidanceSmallMotionDetail);
 			}
 			else
 			{
-				t.guidanceTitle = "转动方向较单一，请多方向转动";
-				t.guidanceDetail = "不要只在同一平面画圈，请加入倾斜与翻转动作";
+				t.guidanceTitle = Tr(TextId::GuidanceSingleAxisTitle);
+				t.guidanceDetail = Tr(TextId::GuidanceSingleAxisDetail);
 			}
 			return;
 		}
@@ -497,14 +499,14 @@ namespace
 		if (t.elapsedSeconds > 0.6 && t.speedState == CalibrationSpeedState::TooSlow)
 		{
 			t.guidance = CalibrationGuidance::MoveTooSlow;
-			t.guidanceTitle = "转动过慢或静止，请缓慢画 8 字";
-			t.guidanceDetail = "保持两台设备紧贴并持续转动，以采集有效姿态";
+			t.guidanceTitle = Tr(TextId::GuidanceTooSlowTitle);
+			t.guidanceDetail = Tr(TextId::GuidanceTooSlowDetail);
 			return;
 		}
 
 		t.guidance = CalibrationGuidance::CollectingSamples;
-		t.guidanceTitle = "动作节奏良好";
-		t.guidanceDetail = "请保持缓慢匀速、多方向画 8 字";
+		t.guidanceTitle = Tr(TextId::GuidanceGoodTitle);
+		t.guidanceDetail = Tr(TextId::GuidanceGoodDetail);
 	}
 }
 
@@ -513,21 +515,21 @@ std::string FailureReasonText(CalibrationFailure failure)
 	switch (failure)
 	{
 	case CalibrationFailure::NotEnoughSamples:
-		return "有效样本不足";
+		return Tr(TextId::FailureNotEnoughSamples);
 	case CalibrationFailure::NoValidPairs:
-		return "旋转变化不足，请在不同方向转动设备";
+		return Tr(TextId::FailureNoValidPairs);
 	case CalibrationFailure::RotationSolveFailed:
-		return "旋转求解失败，请重新校准";
+		return Tr(TextId::FailureRotationSolveFailed);
 	case CalibrationFailure::LowCoverage:
-		return "转动方向覆盖不足，请在不同方向缓慢转动";
+		return Tr(TextId::FailureLowCoverage);
 	case CalibrationFailure::IllConditionedTranslation:
-		return "平移条件不足，请增加转动方向";
+		return Tr(TextId::FailureIllConditionedTranslation);
 	case CalibrationFailure::TooManyOutliers:
-		return "异常样本过多，请固定设备后重试";
+		return Tr(TextId::FailureTooManyOutliers);
 	case CalibrationFailure::NonFiniteResult:
-		return "求解出现无效数值，请重试";
+		return Tr(TextId::FailureNonFiniteResult);
 	case CalibrationFailure::ExcessiveResidual:
-		return "残差过大，请固定设备并放慢动作重试";
+		return Tr(TextId::FailureExcessiveResidual);
 	case CalibrationFailure::None:
 	default:
 		return "";
@@ -557,8 +559,8 @@ void StartCalibrationCommand(CalibrationRuntimeState &ctx)
 	ctx.liveTelemetry.active = true;
 	ctx.liveTelemetry.targetSamples = static_cast<int>(ctx.SampleCount());
 	ctx.liveTelemetry.guidance = CalibrationGuidance::Preparing;
-	ctx.liveTelemetry.guidanceTitle = "正在初始化校准";
-	ctx.liveTelemetry.guidanceDetail = "正在检查设备追踪状态...";
+	ctx.liveTelemetry.guidanceTitle = Tr(TextId::GuidancePreparingTitle);
+	ctx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceCheckingTrackingDetail);
 }
 
 void CancelCalibrationCommand(CalibrationRuntimeState &ctx)
@@ -573,9 +575,9 @@ void CancelCalibrationCommand(CalibrationRuntimeState &ctx)
 	ctx.timeLastScan = -10.0;
 	ctx.liveTelemetry.active = false;
 	ctx.liveTelemetry.guidance = CalibrationGuidance::Idle;
-	ctx.liveTelemetry.guidanceTitle = "校准已取消";
-	ctx.liveTelemetry.guidanceDetail = "已恢复原有校准配置";
-	ctx.Log("\n已取消校准\n");
+	ctx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceCancelledTitle);
+	ctx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceCancelledDetail);
+	ctx.Log(Tr(TextId::LogCalibrationCancelled));
 }
 
 void StartContinuousCalibrationCommand(
@@ -592,14 +594,14 @@ void StartContinuousCalibrationCommand(
 	ctx.continuousTargetSerial = targetSerial;
 	ctx.continuousInitialized = false;
 	ctx.continuousActive = false;
-	ctx.continuousStatusMessage = "连续校准：等待运行";
+	ctx.continuousStatusMessage = Tr(TextId::ContStatusWaiting);
 	ctx.continuousTelemetry = ContinuousLiveTelemetry();
 	ctx.continuousTelemetry.minSamples = static_cast<int>(ctx.continuous.MinSamples());
 	ctx.continuousTelemetry.maxWindowSamples = static_cast<int>(ctx.continuous.MaxWindowSamples());
 	ctx.continuousTelemetry.AppendLog(
 		0.0,
 		ContinuousLiveTelemetry::LogEntry::Info,
-		"已进入持续校准模式，等待设备连接与采集...");
+		Tr(TextId::ContLogEntered));
 	ctx.wantedUpdateInterval = kContinuousTickIntervalSeconds;
 }
 
@@ -658,31 +660,28 @@ CalibrationTickActions ProcessCalibrationTick(
 		const std::string referenceSerial = referenceDevice ? referenceDevice->serial : "";
 		const std::string targetSerial = targetDevice ? targetDevice->serial : "";
 
-		char buf[512];
-		snprintf(buf, sizeof buf, "参考设备 ID：%u，序列号：%s\n", ctx.referenceID, referenceSerial.c_str());
-		ctx.Log(buf);
-		snprintf(buf, sizeof buf, "目标设备 ID：%u，序列号：%s\n", ctx.targetID, targetSerial.c_str());
-		ctx.Log(buf);
+		ctx.Log(TrFormat(TextId::LogRefDeviceInfoFmt, ctx.referenceID, referenceSerial.c_str()));
+		ctx.Log(TrFormat(TextId::LogTargetDeviceInfoFmt, ctx.targetID, targetSerial.c_str()));
 
 		if (referenceDevice == nullptr || referenceDevice->isTrackingReference)
 		{
-			ctx.Log("缺少参考设备\n");
+			ctx.Log(Tr(TextId::LogMissingRefDevice));
 			ok = false;
 		}
 		else if (!referenceDevice->validPose)
 		{
-			ctx.Log("参考设备未正在追踪\n");
+			ctx.Log(Tr(TextId::LogRefNotTracking));
 			ok = false;
 		}
 
 		if (targetDevice == nullptr || targetDevice->isTrackingReference)
 		{
-			ctx.Log("缺少目标设备\n");
+			ctx.Log(Tr(TextId::LogMissingTargetDevice));
 			ok = false;
 		}
 		else if (!targetDevice->validPose)
 		{
-			ctx.Log("目标设备未正在追踪\n");
+			ctx.Log(Tr(TextId::LogTargetNotTracking));
 			ok = false;
 		}
 
@@ -694,12 +693,12 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.liveTelemetry.referenceTracking = referenceDevice != nullptr && !referenceDevice->isTrackingReference && referenceDevice->validPose;
 			ctx.liveTelemetry.targetTracking = targetDevice != nullptr && !targetDevice->isTrackingReference && targetDevice->validPose;
 			ctx.liveTelemetry.guidance = CalibrationGuidance::Failed;
-			ctx.liveTelemetry.guidanceTitle = "设备未就绪，校准已中止";
-			ctx.liveTelemetry.guidanceDetail = "请确认参考设备与目标设备均已开机并处于正常追踪状态";
+			ctx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceDevicesNotReadyTitle);
+			ctx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceDevicesNotReadyDetail);
 			ctx.lastFailureReason = ctx.liveTelemetry.guidanceTitle;
 			ctx.lastCalibrationSucceeded = false;
 			ctx.hasQualityReport = true;
-			ctx.Log("校准中止！\n");
+			ctx.Log(Tr(TextId::LogCalibrationAborted));
 			return actions;
 		}
 
@@ -732,9 +731,9 @@ CalibrationTickActions ProcessCalibrationTick(
 		UpdateLiveGuidance(ctx, true);
 
 		ctx.Log(ctx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned
-			? "开始校准...（算法：时间对齐，抗延迟）\n"
-			: "开始校准...（算法：原始）\n");
-		ctx.Log("请缓慢匀速画 8 字，速度过快会降低校准精度。\n");
+			? Tr(TextId::LogStartTimeAligned)
+			: Tr(TextId::LogStartOriginal));
+		ctx.Log(Tr(TextId::LogMoveSlowlyTip));
 		return actions;
 	}
 
@@ -775,7 +774,7 @@ CalibrationTickActions ProcessCalibrationTick(
 			UpdateLiveGuidance(ctx, false);
 			if (ctx.timeLastTrackingWarning < 0.0 || (time - ctx.timeLastTrackingWarning) >= 1.0)
 			{
-				ctx.Log("追踪暂时丢失，等待恢复...\n");
+				ctx.Log(Tr(TextId::LogTrackingTemporarilyLost));
 				ctx.timeLastTrackingWarning = time;
 			}
 			return actions;
@@ -784,8 +783,8 @@ CalibrationTickActions ProcessCalibrationTick(
 		if (update.failure != CalibrationSessionFailure::None)
 		{
 			const std::string reason = update.failure == CalibrationSessionFailure::TrackingLost
-				? "追踪长时间丢失，校准中止！"
-				: "校准超时：姿态覆盖不足，请重新开始并缓慢转动设备";
+				? Tr(TextId::LogTrackingLostAborted)
+				: Tr(TextId::LogTimeoutInsufficientCoverage);
 			ctx.Log("\n");
 			ctx.Log(reason + "\n");
 			ctx.lastFailureReason = reason;
@@ -795,11 +794,11 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.liveTelemetry.active = false;
 			ctx.liveTelemetry.guidance = CalibrationGuidance::Failed;
 			ctx.liveTelemetry.guidanceTitle = update.failure == CalibrationSessionFailure::TrackingLost
-				? "追踪长时间丢失，校准失败"
-				: "校准超时：数据或角度覆盖不足";
+				? Tr(TextId::GuidanceTrackingLostTimeoutTitle)
+				: Tr(TextId::GuidanceTimeoutTitle);
 			ctx.liveTelemetry.guidanceDetail = update.failure == CalibrationSessionFailure::TrackingLost
-				? "请检查基站、接收器与设备遮挡情况后重新校准"
-				: "当前有效数据或立体转动角度不足，请点击重新校准并缓慢画 8 字";
+				? Tr(TextId::GuidanceTrackingLostTimeoutDetail)
+				: Tr(TextId::GuidanceTimeoutDetail);
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
 			actions.applyProfile = true;
@@ -857,45 +856,39 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.continuousStatusMessage.clear();
 
 			ctx.Log("\n");
-			char buf[512];
-			snprintf(
-				buf, sizeof buf,
-				"校准完成：旋转残差=%.3f°，位置残差=%.2f mm，内点=%d/%d，剔除=%d\n",
+			ctx.Log(TrFormat(
+				TextId::LogCalibrationCompleteMetricsFmt,
 				result.quality.rotationRmsDeg,
 				result.quality.positionRmsMm,
 				result.quality.inlierCount,
 				result.quality.inputCount,
-				result.quality.rejectedCount);
-			ctx.Log(buf);
+				result.quality.rejectedCount));
 			if (result.quality.temporalAligned)
 			{
 				if (result.quality.estimatedTimeOffsetMs >= 0.0)
 				{
-					snprintf(
-						buf, sizeof buf,
-						"时间对齐：估计目标延迟 %.1f ms，已校正\n",
-						result.quality.estimatedTimeOffsetMs);
+					ctx.Log(TrFormat(
+						TextId::LogTimeOffsetLagFmt,
+						result.quality.estimatedTimeOffsetMs));
 				}
 				else
 				{
-					snprintf(
-						buf, sizeof buf,
-						"时间对齐：估计目标超前 %.1f ms（参考滞后），已校正\n",
-						std::abs(result.quality.estimatedTimeOffsetMs));
+					ctx.Log(TrFormat(
+						TextId::LogTimeOffsetLeadFmt,
+						std::abs(result.quality.estimatedTimeOffsetMs)));
 				}
-				ctx.Log(buf);
 			}
 			else if (ctx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned)
 			{
-				ctx.Log("时间对齐：未检测到显著时间偏置，已使用原始算法\n");
+				ctx.Log(Tr(TextId::LogTimeOffsetFallback));
 			}
-			ctx.Log("校准完成，配置已保存\n");
+			ctx.Log(Tr(TextId::LogCalibrationSaved));
 
 			ctx.liveTelemetry.active = false;
 			ctx.liveTelemetry.collectedSamples = ctx.liveTelemetry.targetSamples;
 			ctx.liveTelemetry.guidance = CalibrationGuidance::Succeeded;
-			ctx.liveTelemetry.guidanceTitle = "校准完成";
-			ctx.liveTelemetry.guidanceDetail = "配置已生效并保存";
+			ctx.liveTelemetry.guidanceTitle = Tr(TextId::GuidanceSucceededTitle);
+			ctx.liveTelemetry.guidanceDetail = Tr(TextId::GuidanceSucceededDetail);
 
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
@@ -910,7 +903,7 @@ CalibrationTickActions ProcessCalibrationTick(
 		if (ctx.lastLoggedSolveFailure != result.failure)
 		{
 			ctx.lastLoggedSolveFailure = result.failure;
-			ctx.Log(ctx.lastFailureReason + "，继续采集...\n");
+			ctx.Log(TrFormat(TextId::LogRetryCollectingFmt, ctx.lastFailureReason.c_str()));
 		}
 		UpdateLiveGuidance(ctx, false);
 		return actions;

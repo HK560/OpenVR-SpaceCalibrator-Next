@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "IPCClient.h"
+#include "Localization.h"
 
 #include <string>
 
@@ -31,25 +32,22 @@ void IPCClient::Connect()
 
 	if (pipe == INVALID_HANDLE_VALUE)
 	{
-		throw std::runtime_error("Space Calibrator Next driver unavailable. Make sure SteamVR is running, and the Space Calibrator Next addon is enabled in SteamVR settings.");
+		throw std::runtime_error(Tr(TextId::ErrDriverUnavailable));
 	}
 
 	DWORD mode = PIPE_READMODE_MESSAGE;
 	if (!SetNamedPipeHandleState(pipe, &mode, 0, 0))
 	{
-		throw std::runtime_error("Couldn't set pipe mode. Error: " + LastErrorString(GetLastError()));
+		throw std::runtime_error(TrFormat(TextId::ErrSetPipeModeFmt, LastErrorString(GetLastError()).c_str()));
 	}
 
 	auto response = SendBlocking(protocol::Request(protocol::RequestHandshake));
 	if (response.type != protocol::ResponseHandshake || response.protocol.version != protocol::Version)
 	{
-		throw std::runtime_error(
-			"Incorrect driver version installed, try reinstalling Space Calibrator Next. (Client: " +
-			std::to_string(protocol::Version) +
-			", Driver: " +
-			std::to_string(response.protocol.version) +
-			")"
-		);
+		throw std::runtime_error(TrFormat(
+			TextId::ErrDriverVersionMismatchFmt,
+			static_cast<int>(protocol::Version),
+			static_cast<int>(response.protocol.version)));
 	}
 }
 
@@ -65,7 +63,7 @@ void IPCClient::Send(const protocol::Request &request)
 	BOOL success = WriteFile(pipe, &request, sizeof request, &bytesWritten, 0);
 	if (!success)
 	{
-		throw std::runtime_error("Error writing IPC request. Error: " + LastErrorString(GetLastError()));
+		throw std::runtime_error(TrFormat(TextId::ErrWriteIPCRequestFmt, LastErrorString(GetLastError()).c_str()));
 	}
 }
 
@@ -80,13 +78,13 @@ protocol::Response IPCClient::Receive()
 		DWORD lastError = GetLastError();
 		if (lastError != ERROR_MORE_DATA)
 		{
-			throw std::runtime_error("Error reading IPC response. Error: " + LastErrorString(lastError));
+			throw std::runtime_error(TrFormat(TextId::ErrReadIPCResponseFmt, LastErrorString(lastError).c_str()));
 		}
 	}
 
 	if (bytesRead != sizeof response)
 	{
-		throw std::runtime_error("Invalid IPC response with size " + std::to_string(bytesRead));
+		throw std::runtime_error(TrFormat(TextId::ErrInvalidIPCResponseSizeFmt, static_cast<unsigned int>(bytesRead)));
 	}
 
 	return response;

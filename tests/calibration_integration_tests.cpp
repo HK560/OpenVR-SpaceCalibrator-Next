@@ -1,5 +1,6 @@
 #include "CalibrationController.h"
 #include "CalibrationProfile.h"
+#include "Localization.h"
 #include "calibration_test_helpers.h"
 
 #include <Eigen/Dense>
@@ -486,7 +487,7 @@ namespace
 			Check(std::abs(ctx.calibratedRotationQuaternion.dot(initialRotation)) > 0.9999999, "correct continuous profile rotation unchanged");
 			Check((ctx.calibratedTranslation - initialTranslation).norm() < 1.0e-7, "correct continuous profile translation unchanged");
 			Check(env.saveCount == initialSaves, "correct continuous profile does not save drift");
-			Check(ctx.continuousStatusMessage.empty() || ctx.continuousStatusMessage.find("暂停") == std::string::npos, "continuous runs without pause on correct profile");
+			Check(!ctx.continuousTelemetry.paused, "continuous runs without pause on correct profile");
 		}
 
 		// 2) 当前 profile 轻微漂移：组合 Δ 应逐步降低误差，且保存遵守 >=5s 限频。
@@ -550,7 +551,8 @@ namespace
 				env.ApplyActions(actions);
 			}
 			Check(!ctx.continuousActive, "missing serial pauses continuous mode");
-			Check(ctx.continuousStatusMessage.find("暂停") != std::string::npos, "missing serial shows pause status");
+			Check(ctx.continuousTelemetry.paused, "missing serial marks continuous telemetry paused");
+			Check(ctx.continuousStatusMessage == Tr(TextId::ContStatusPausedDeviceNotFound), "missing serial shows localized pause status");
 			Check(env.saveCount == initialSaves, "missing serial does not save profile");
 			Check(std::abs(ctx.calibratedRotationQuaternion.dot(initialRotation)) > 0.9999999, "missing serial leaves profile unchanged");
 		}
@@ -740,6 +742,7 @@ namespace
 
 	void TestTimeAlignedAlgorithmIntegration()
 	{
+		SetLanguagePreference("zh-CN");
 		const TimeAlignedRunResult original = RunFigureEightCalibration(
 			CalibrationAlgorithm::Original, 7201, 0.04);
 		const TimeAlignedRunResult aligned = RunFigureEightCalibration(
@@ -761,9 +764,9 @@ namespace
 		Check(aligned.translationErrorMm < 5.0, "integration time-aligned translation error < 5 mm");
 		Check(aligned.rotationErrorDeg < original.rotationErrorDeg,
 			"integration time-aligned rotation error improves over original");
-		Check(aligned.logText.find("速度过快") != std::string::npos,
+		Check(aligned.logText.find(Tr(TextId::LogMoveSlowlyTip)) != std::string::npos,
 			"calibration log warns user not to move too fast");
-		Check(aligned.logText.find("时间对齐") != std::string::npos,
+		Check(aligned.logText.find(Tr(TextId::LogStartTimeAligned)) != std::string::npos,
 			"calibration log reports time-aligned algorithm");
 
 		// 负延迟（参考滞后、目标超前）端到端验证。
@@ -784,8 +787,22 @@ namespace
 		Check(zeroAligned.completed, "zero-delay slow noisy calibration completes");
 		Check(!zeroAligned.temporalAligned, "zero-delay slow noisy falls back to original");
 		Check(zeroAligned.rotationErrorDeg < 0.3, "zero-delay fallback rotation error < 0.3 deg");
-		Check(zeroAligned.logText.find("已使用原始算法") != std::string::npos,
+		Check(zeroAligned.logText.find(Tr(TextId::LogTimeOffsetFallback)) != std::string::npos,
 			"zero-delay fallback log reports falling back to original algorithm");
+
+		// 英文环境下日志与 Clear() 保留语言偏好验证。
+		SetLanguagePreference("en");
+		const TimeAlignedRunResult enAligned = RunFigureEightCalibration(
+			CalibrationAlgorithm::TimeAligned, 7201, 0.04);
+		Check(enAligned.completed, "English time-aligned calibration completes");
+		Check(enAligned.logText.find(Tr(TextId::LogStartTimeAligned)) != std::string::npos,
+			"English calibration log reports time-aligned algorithm");
+		CalibrationRuntimeState clearCtx;
+		clearCtx.languagePreference = "ja";
+		clearCtx.validProfile = true;
+		clearCtx.Clear();
+		Check(clearCtx.languagePreference == "ja", "Clear preserves user language preference");
+		SetLanguagePreference("zh-CN");
 	}
 
 	void StepManualPose(
@@ -858,7 +875,7 @@ namespace
 				"telemetry tracks per-device tracking state");
 			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::TrackingLost,
 				"tracking loss triggers TrackingLost guidance");
-			Check(ctx.liveTelemetry.guidanceTitle.find("目标") != std::string::npos,
+			Check(ctx.liveTelemetry.guidanceTitle == Tr(TextId::GuidanceTrackingLostTargetTitle),
 				"TrackingLost guidance identifies missing target device");
 		}
 
