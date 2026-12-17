@@ -12,7 +12,7 @@ if (-not [System.IO.Path]::IsPathRooted($InstallerPath)) {
 }
 $InstallerPath = (Resolve-Path $InstallerPath).Path
 if (-not $TestRoot) {
-    $TestRoot = Join-Path $env:TEMP "spacecal-installer-e2e"
+    $TestRoot = Join-Path $env:TEMP "spacecalnext-installer-e2e"
 }
 $TestRoot = [System.IO.Path]::GetFullPath($TestRoot)
 $StageDir = Join-Path $repoRoot "build\installer\stage"
@@ -60,9 +60,9 @@ function Invoke-ElevatedCommand {
     )
 
     $id = [guid]::NewGuid().ToString("N")
-    $cmdFile = Join-Path $env:TEMP "spacecal_e2e_$id.cmd"
-    $exitFile = Join-Path $env:TEMP "spacecal_e2e_$id.exit"
-    $logFile = Join-Path $env:TEMP "spacecal_e2e_$id.log"
+    $cmdFile = Join-Path $env:TEMP "spacecalnext_e2e_$id.cmd"
+    $exitFile = Join-Path $env:TEMP "spacecalnext_e2e_$id.exit"
+    $logFile = Join-Path $env:TEMP "spacecalnext_e2e_$id.log"
 
     $commandLine = '"' + $FilePath + '"'
     if ($Arguments) {
@@ -87,7 +87,7 @@ function Invoke-ElevatedCommand {
                 Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
             }
             else {
-                $killCmd = Join-Path $env:TEMP "spacecal_e2e_kill_$id.cmd"
+                $killCmd = Join-Path $env:TEMP "spacecalnext_e2e_kill_$id.cmd"
                 [System.IO.File]::WriteAllText($killCmd, "@echo off`r`ntaskkill /F /T /PID $($process.Id) >nul 2>&1`r`n", [System.Text.Encoding]::ASCII)
                 Start-Process -FilePath $killCmd -Verb RunAs -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue
                 Remove-Item -Force $killCmd -ErrorAction SilentlyContinue
@@ -148,8 +148,8 @@ function Get-RegistryDefaultValue {
 function Remove-TestRegistry {
     $isAdmin = Test-IsAdmin
     $keys = @(
-        "HKLM\SOFTWARE\OpenVR-SpaceCalibrator",
-        "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenVRSpaceCalibrator"
+        "HKLM\SOFTWARE\SpaceCalibratorNext",
+        "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpaceCalibratorNext"
     )
     foreach ($key in $keys) {
         if ($isAdmin) {
@@ -163,14 +163,14 @@ function Remove-TestRegistry {
 
 function Get-ShortcutPaths {
     return @{
-        StartMenu = Join-Path ([Environment]::GetFolderPath("CommonPrograms")) "OpenVR Space Calibrator.lnk"
-        Desktop = Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "OpenVR Space Calibrator.lnk"
+        StartMenu = Join-Path ([Environment]::GetFolderPath("CommonPrograms")) "Space Calibrator Next.lnk"
+        Desktop = Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Space Calibrator Next.lnk"
     }
 }
 
 function Test-InstalledFileSet {
     param([string]$InstallDir, [string]$SteamVRDir, [string]$Label)
-    $appFiles = @("OpenVR-SpaceCalibrator.exe", "openvr_api.dll", "manifest.vrmanifest", "icon.png", "LICENSE", "Uninstall.exe")
+    $appFiles = @("SpaceCalibratorNext.exe", "openvr_api.dll", "manifest.vrmanifest", "icon.png", "LICENSE", "Uninstall.exe")
     foreach ($file in $appFiles) {
         $path = Join-Path $InstallDir $file
         Assert-True (Test-Path $path -PathType Leaf) "$Label app file exists: $file"
@@ -179,24 +179,24 @@ function Test-InstalledFileSet {
         "driver.vrdrivermanifest",
         "resources\driver.vrresources",
         "resources\settings\default.vrsettings",
-        "bin\win64\driver_01spacecalibrator.dll"
+        "bin\win64\driver_01spacecalibratornext.dll"
     )
     foreach ($file in $driverFiles) {
-        $path = Join-Path (Join-Path $SteamVRDir "drivers\01spacecalibrator") $file
+        $path = Join-Path (Join-Path $SteamVRDir "drivers\01spacecalibratornext") $file
         Assert-True (Test-Path $path -PathType Leaf) "$Label driver file exists: $file"
     }
 
-    $builtExe = Join-Path $StageDir "app\OpenVR-SpaceCalibrator.exe"
-    $builtDll = Join-Path $StageDir "driver\bin\win64\driver_01spacecalibrator.dll"
+    $builtExe = Join-Path $StageDir "app\SpaceCalibratorNext.exe"
+    $builtDll = Join-Path $StageDir "driver\bin\win64\driver_01spacecalibratornext.dll"
     if (Test-Path $builtExe) {
-        $installedExe = Join-Path $InstallDir "OpenVR-SpaceCalibrator.exe"
+        $installedExe = Join-Path $InstallDir "SpaceCalibratorNext.exe"
         Assert-True (Test-Path $installedExe -PathType Leaf) "$Label installed exe exists for hash comparison"
         if (Test-Path $installedExe -PathType Leaf) {
             Assert-Equal (Get-FileHash $installedExe).Hash (Get-FileHash $builtExe).Hash "$Label installed exe matches build output"
         }
     }
     if (Test-Path $builtDll) {
-        $installedDll = Join-Path $SteamVRDir "drivers\01spacecalibrator\bin\win64\driver_01spacecalibrator.dll"
+        $installedDll = Join-Path $SteamVRDir "drivers\01spacecalibratornext\bin\win64\driver_01spacecalibratornext.dll"
         Assert-True (Test-Path $installedDll -PathType Leaf) "$Label installed driver exists for hash comparison"
         if (Test-Path $installedDll -PathType Leaf) {
             Assert-Equal (Get-FileHash $installedDll).Hash (Get-FileHash $builtDll).Hash "$Label installed driver matches build output"
@@ -212,9 +212,9 @@ Write-Host "  Test root: $TestRoot"
 Write-Host "  Elevated:  $(Test-IsAdmin)"
 
 # Never touch a real existing installation outside the test root.
-$existingMain = Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Main"
+$existingMain = Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Main"
 if ($existingMain -and -not ($existingMain.StartsWith($TestRoot, [System.StringComparison]::OrdinalIgnoreCase))) {
-    throw "A real OpenVR Space Calibrator installation was found at '$existingMain'. Uninstall it before running the installer E2E test."
+    throw "A real Space Calibrator Next installation was found at '$existingMain'. Uninstall it before running the installer E2E test."
 }
 
 # Save the user's Steam registry values so the auto-detection test can restore them.
@@ -251,7 +251,7 @@ try {
     # Clean leftovers from a previously interrupted test run inside the test root.
     if ($existingMain -and (Test-Path (Join-Path $existingMain "Uninstall.exe"))) {
         Invoke-ElevatedCommand (Join-Path $existingMain "Uninstall.exe") "/S" | Out-Null
-        Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") } | Out-Null
+        Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") } | Out-Null
     }
     Remove-TestRegistry
     if (Test-Path $TestRoot) {
@@ -269,15 +269,15 @@ try {
     if ($result.ExitCode -ne 0) { Write-Host $result.Output }
 
     Test-InstalledFileSet $inst1 $vr1 "explicit install"
-    $mainKey = Get-ItemProperty "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Main" -ErrorAction SilentlyContinue
-    $driverKey = Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Driver"
-    $appKey = Get-ItemProperty "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator" -ErrorAction SilentlyContinue
-    $uninstallKey = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenVRSpaceCalibrator" -ErrorAction SilentlyContinue
+    $mainKey = Get-ItemProperty "HKLM:\SOFTWARE\SpaceCalibratorNext\Main" -ErrorAction SilentlyContinue
+    $driverKey = Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Driver"
+    $appKey = Get-ItemProperty "HKLM:\SOFTWARE\SpaceCalibratorNext" -ErrorAction SilentlyContinue
+    $uninstallKey = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpaceCalibratorNext" -ErrorAction SilentlyContinue
     Assert-Equal $mainKey.'(default)' $inst1 "Main registry points to custom install dir"
     Assert-Equal $driverKey $vr1 "Driver registry points to explicit SteamVR dir"
     Assert-Equal $appKey.Language 2052 "language 2052 (Simplified Chinese) is recorded"
     Assert-True ($mainKey.Version -match '^\d+\.\d+') "Main registry version is populated ($($mainKey.Version))"
-    Assert-Equal $uninstallKey.DisplayName "OpenVR Space Calibrator" "uninstall entry DisplayName"
+    Assert-Equal $uninstallKey.DisplayName "Space Calibrator Next" "uninstall entry DisplayName"
     Assert-Equal $uninstallKey.InstallLocation $inst1 "uninstall entry InstallLocation"
     Assert-True ($uninstallKey.UninstallString -like "*$inst1\Uninstall.exe*") "uninstall entry UninstallString"
     Assert-True ($uninstallKey.QuietUninstallString -like "*/S*") "uninstall entry QuietUninstallString"
@@ -291,10 +291,10 @@ try {
     # ---------------------------------------------------------------
     $result = Invoke-ElevatedCommand (Join-Path $inst1 "Uninstall.exe") "/S"
     Assert-Equal $result.ExitCode 0 "uninstaller exits 0"
-    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") -and -not (Test-Path $inst1) }) "uninstall finished (registry and install directory removed)"
-    Assert-True (-not (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenVRSpaceCalibrator")) "uninstall registry key removed"
+    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") -and -not (Test-Path $inst1) }) "uninstall finished (registry and install directory removed)"
+    Assert-True (-not (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpaceCalibratorNext")) "uninstall registry key removed"
     Assert-True (-not (Test-Path $inst1)) "install directory removed"
-    Assert-True (-not (Test-Path (Join-Path $vr1 "drivers\01spacecalibrator"))) "driver folder removed from SteamVR"
+    Assert-True (-not (Test-Path (Join-Path $vr1 "drivers\01spacecalibratornext"))) "driver folder removed from SteamVR"
     Assert-True (Test-Path (Join-Path $vr1 "drivers") -PathType Container) "SteamVR drivers folder itself is preserved"
     Assert-True (-not (Test-Path $shortcuts.StartMenu)) "Start menu shortcut removed"
     Assert-True (-not (Test-Path $shortcuts.Desktop)) "Desktop shortcut absent"
@@ -334,9 +334,9 @@ try {
     $result = Invoke-ElevatedCommand $InstallerPath "/S /LANG=1033 /D=$inst3"
     Assert-Equal $result.ExitCode 0 "installer exits 0 with auto-detected SteamVR"
     if ($result.ExitCode -ne 0) { Write-Host $result.Output }
-    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Driver") $vr3 "SteamVR detected through SteamPath + libraryfolders.vdf"
-    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Main") $inst3 "Main registry points to install dir"
-    Assert-Equal (Get-ItemProperty "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator").Language 1033 "language 1033 (English) is recorded"
+    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Driver") $vr3 "SteamVR detected through SteamPath + libraryfolders.vdf"
+    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Main") $inst3 "Main registry points to install dir"
+    Assert-Equal (Get-ItemProperty "HKLM:\SOFTWARE\SpaceCalibratorNext").Language 1033 "language 1033 (English) is recorded"
     Test-InstalledFileSet $inst3 $vr3 "auto-detected install"
 
     $shortcuts = Get-ShortcutPaths
@@ -347,15 +347,15 @@ try {
     $result = Invoke-ElevatedCommand $InstallerPath "/S /STEAMVR=`"$vr3`" /NODESKTOP /NOMANIFEST /NOMULTIDRIVERS /LANG=1033"
     Assert-Equal $result.ExitCode 0 "upgrade installer exits 0"
     if ($result.ExitCode -ne 0) { Write-Host $result.Output }
-    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Main") $inst3 "upgrade keeps previous custom install dir"
+    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Main") $inst3 "upgrade keeps previous custom install dir"
     Assert-True (-not (Test-Path $shortcuts.Desktop)) "/NODESKTOP removes desktop shortcut on upgrade"
     Test-InstalledFileSet $inst3 $vr3 "upgraded install"
 
     $result = Invoke-ElevatedCommand (Join-Path $inst3 "Uninstall.exe") "/S"
     Assert-Equal $result.ExitCode 0 "uninstaller exits 0 after auto-detected install"
-    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") -and -not (Test-Path $inst3) }) "uninstall finished"
+    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") -and -not (Test-Path $inst3) }) "uninstall finished"
     Assert-True (Test-Path $vr3) "detected SteamVR mock is still present"
-    Assert-True (-not (Test-Path (Join-Path $vr3 "drivers\01spacecalibrator"))) "driver folder removed from auto-detected SteamVR"
+    Assert-True (-not (Test-Path (Join-Path $vr3 "drivers\01spacecalibratornext"))) "driver folder removed from auto-detected SteamVR"
     Assert-True (-not (Test-Path $inst3)) "install directory removed"
     Assert-True (-not (Test-Path $shortcuts.StartMenu)) "Start menu shortcut removed"
 
@@ -377,12 +377,12 @@ try {
     $result = Invoke-ElevatedCommand $InstallerPath "/S /LANG=1033 /NODESKTOP /D=$inst5"
     Assert-Equal $result.ExitCode 0 "installer exits 0 with legacy VDF"
     if ($result.ExitCode -ne 0) { Write-Host $result.Output }
-    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Driver") $vrLegacy "SteamVR detected through legacy libraryfolders.vdf"
+    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Driver") $vrLegacy "SteamVR detected through legacy libraryfolders.vdf"
     Test-InstalledFileSet $inst5 $vrLegacy "legacy VDF install"
     $result = Invoke-ElevatedCommand (Join-Path $inst5 "Uninstall.exe") "/S"
     Assert-Equal $result.ExitCode 0 "uninstaller exits 0 for legacy VDF install"
-    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") -and -not (Test-Path $inst5) }) "uninstall finished"
-    Assert-True (-not (Test-Path (Join-Path $vrLegacy "drivers\01spacecalibrator"))) "legacy VDF driver folder removed"
+    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") -and -not (Test-Path $inst5) }) "uninstall finished"
+    Assert-True (-not (Test-Path (Join-Path $vrLegacy "drivers\01spacecalibratornext"))) "legacy VDF driver folder removed"
 
     # openvrpaths fallback: remove SteamPath and put the runtime path in openvrpaths.vrpath.
     Remove-ItemProperty -Path $steamRegPath -Name SteamPath -ErrorAction SilentlyContinue
@@ -404,11 +404,11 @@ try {
     $result = Invoke-ElevatedCommand $InstallerPath "/S /LANG=1033 /NODESKTOP /D=$inst6"
     Assert-Equal $result.ExitCode 0 "installer exits 0 with openvrpaths.vrpath"
     if ($result.ExitCode -ne 0) { Write-Host $result.Output }
-    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Driver") $vrOpenVr "SteamVR detected through openvrpaths.vrpath"
+    Assert-Equal (Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Driver") $vrOpenVr "SteamVR detected through openvrpaths.vrpath"
     $result = Invoke-ElevatedCommand (Join-Path $inst6 "Uninstall.exe") "/S"
     Assert-Equal $result.ExitCode 0 "uninstaller exits 0 for openvrpaths install"
-    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") -and -not (Test-Path $inst6) }) "uninstall finished"
-    Assert-True (-not (Test-Path (Join-Path $vrOpenVr "drivers\01spacecalibrator"))) "openvrpaths driver folder removed"
+    Assert-True (Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") -and -not (Test-Path $inst6) }) "uninstall finished"
+    Assert-True (-not (Test-Path (Join-Path $vrOpenVr "drivers\01spacecalibratornext"))) "openvrpaths driver folder removed"
 
     # ---------------------------------------------------------------
     Write-Host "`nTest 6: invalid SteamVR path fails silently with exit code 2"
@@ -419,7 +419,7 @@ try {
     $result = Invoke-ElevatedCommand $InstallerPath "/S /STEAMVR=`"$badVr`" /D=$instInvalid"
     Assert-Equal $result.ExitCode 2 "invalid /STEAMVR path exits with code 2"
     Assert-True (-not (Test-Path $instInvalid)) "nothing installed on invalid path"
-    Assert-True (-not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator")) "no registry written on invalid path"
+    Assert-True (-not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext")) "no registry written on invalid path"
 
     # ---------------------------------------------------------------
     Write-Host "`nTest 7: running vrserver.exe blocks install with exit code 3"
@@ -442,12 +442,12 @@ try {
 }
 finally {
     Write-Host "`nCleaning up test environment..."
-    $mainValue = Get-RegistryDefaultValue "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator\Main"
+    $mainValue = Get-RegistryDefaultValue "HKLM:\SOFTWARE\SpaceCalibratorNext\Main"
     if ($mainValue -and $mainValue.StartsWith($TestRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         $uninstaller = Join-Path $mainValue "Uninstall.exe"
         if (Test-Path $uninstaller) {
             try { Invoke-ElevatedCommand $uninstaller "/S" | Out-Null } catch { }
-            Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\OpenVR-SpaceCalibrator") } | Out-Null
+            Wait-ForCondition { -not (Test-Path "HKLM:\SOFTWARE\SpaceCalibratorNext") } | Out-Null
         }
     }
     Remove-TestRegistry

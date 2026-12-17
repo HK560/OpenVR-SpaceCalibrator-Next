@@ -1,0 +1,20 @@
+{
+	"source" : "builtin",
+	"applications": [{
+		"app_key": "hk560.SpaceCalibratorNext",
+		"launch_type": "binary",
+		"binary_path_windows": "SpaceCalibratorNext.exe",
+		"is_dashboard_overlay": true,
+
+		"strings": {
+			"en_us": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next dashboard overlay (fork of pushrax/OpenVR-SpaceCalibrator)"
+			},
+			"zh_cn": {
+				"name": "Space Calibrator Next",
+				"description": "Space Calibrator Next 空间校准面板（fork 自 pushrax/OpenVR-SpaceCalibrator）"
+			}
+		}
+	}]
+}

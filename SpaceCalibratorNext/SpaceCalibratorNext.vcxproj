@@ -13,7 +13,7 @@
   <PropertyGroup Label="Globals">
     <ProjectGuid>{63BAE169-D595-4464-8E7E-50D6FD379348}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
-    <RootNamespace>OpenVRSpaceCalibrator</RootNamespace>
+    <RootNamespace>SpaceCalibratorNext</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -146,7 +146,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="IPCClient.cpp" />
-    <ClCompile Include="OpenVR-SpaceCalibrator.cpp" />
+    <ClCompile Include="SpaceCalibratorNext.cpp" />
     <ClCompile Include="UIStyle.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
@@ -155,11 +155,11 @@
     <ClCompile Include="UserInterface.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="OpenVR-SpaceCalibrator.ico" />
+    <Image Include="SpaceCalibratorNext.ico" />
     <Image Include="small.ico" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="OpenVR-SpaceCalibrator.rc" />
+    <ResourceCompile Include="SpaceCalibratorNext.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

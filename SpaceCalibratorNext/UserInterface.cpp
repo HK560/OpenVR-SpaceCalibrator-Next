@@ -1682,7 +1682,7 @@ namespace
 		ImGui::SetCursorPos(ImVec2(24.0f, footerY));
 
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		ImGui::TextColored(UIColors::TextDisabled, "OpenVR 空间校准器 v" SPACECAL_VERSION_STRING);
+		ImGui::TextColored(UIColors::TextDisabled, "Space Calibrator Next v" SPACECAL_VERSION_STRING "  |  Author: HK560  |  Fork of pushrax/OpenVR-SpaceCalibrator");
 		if (runningInOverlay)
 		{
 			const char *hint = "关闭 VR 面板后可使用鼠标";

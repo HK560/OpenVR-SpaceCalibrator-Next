@@ -67,15 +67,15 @@ jobs:
 
       - name: Test installer end-to-end
         shell: pwsh
-        run: ./tests/installer_e2e.ps1 -InstallerPath "build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe"
+        run: ./tests/installer_e2e.ps1 -InstallerPath "build/installer/SpaceCalibratorNext-Setup-${{ steps.version.outputs.version }}.exe"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}
+          name: SpaceCalibratorNext-Setup-${{ steps.version.outputs.version }}
           path: |
-            build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe
-            build/installer/OpenVR-SpaceCalibrator-Setup-${{ steps.version.outputs.version }}.exe.sha256
+            build/installer/SpaceCalibratorNext-Setup-${{ steps.version.outputs.version }}.exe
+            build/installer/SpaceCalibratorNext-Setup-${{ steps.version.outputs.version }}.exe.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -86,6 +86,6 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $installer = "build/installer/OpenVR-SpaceCalibrator-Setup-$env:VERSION.exe"
+          $installer = "build/installer/SpaceCalibratorNext-Setup-$env:VERSION.exe"
           $checksum = "$installer.sha256"
-          gh release create $env:TAG_NAME $installer $checksum --title "OpenVR Space Calibrator $env:TAG_NAME" --generate-notes --verify-tag
+          gh release create $env:TAG_NAME $installer $checksum --title "Space Calibrator Next $env:TAG_NAME" --generate-notes --verify-tag

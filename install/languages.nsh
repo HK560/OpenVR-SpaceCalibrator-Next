@@ -31,11 +31,11 @@ LangString SteamVRInvalid ${LANG_SIMPCHINESE} "所选目录不是有效的 Steam
 LangString MultiDriversCheck ${LANG_ENGLISH} "Enable multiple drivers in SteamVR (recommended)"
 LangString MultiDriversCheck ${LANG_SIMPCHINESE} "在 SteamVR 中启用多驱动（推荐）"
 
-LangString MultiDriversNote ${LANG_ENGLISH} "Required for the Space Calibrator driver to load together with your headset driver."
-LangString MultiDriversNote ${LANG_SIMPCHINESE} "空间校准器驱动需要此项才能与头显驱动同时加载。"
+LangString MultiDriversNote ${LANG_ENGLISH} "Required for the Space Calibrator Next driver to load together with your headset driver."
+LangString MultiDriversNote ${LANG_SIMPCHINESE} "Space Calibrator Next 驱动需要此项才能与头显驱动同时加载。"
 
-LangString ManifestCheck ${LANG_ENGLISH} "Register the Space Calibrator dashboard overlay with SteamVR"
-LangString ManifestCheck ${LANG_SIMPCHINESE} "向 SteamVR 注册空间校准器面板应用"
+LangString ManifestCheck ${LANG_ENGLISH} "Register the Space Calibrator Next dashboard overlay with SteamVR"
+LangString ManifestCheck ${LANG_SIMPCHINESE} "向 SteamVR 注册 Space Calibrator Next 面板应用"
 
 LangString DesktopShortcutCheck ${LANG_ENGLISH} "Create a desktop shortcut"
 LangString DesktopShortcutCheck ${LANG_SIMPCHINESE} "创建桌面快捷方式"
@@ -52,8 +52,8 @@ LangString DetailInstallVCRedist ${LANG_SIMPCHINESE} "正在安装 Microsoft Vis
 LangString DetailEnableMulti ${LANG_ENGLISH} "Enabling multiple drivers in SteamVR..."
 LangString DetailEnableMulti ${LANG_SIMPCHINESE} "正在启用 SteamVR 多驱动..."
 
-LangString DetailRegisterManifest ${LANG_ENGLISH} "Registering the Space Calibrator overlay with SteamVR..."
-LangString DetailRegisterManifest ${LANG_SIMPCHINESE} "正在向 SteamVR 注册空间校准器面板应用..."
+LangString DetailRegisterManifest ${LANG_ENGLISH} "Registering the Space Calibrator Next overlay with SteamVR..."
+LangString DetailRegisterManifest ${LANG_SIMPCHINESE} "正在向 SteamVR 注册 Space Calibrator Next 面板应用..."
 
-LangString IntegrationWarning ${LANG_ENGLISH} "OpenVR Space Calibrator was installed and its driver files were copied to SteamVR, but one or more optional SteamVR integration steps could not be completed because the OpenVR runtime was not ready.$\r$\n$\r$\nStart SteamVR once, then launch OpenVR Space Calibrator from the Start menu or SteamVR and make sure multiple drivers are enabled in SteamVR settings if needed."
-LangString IntegrationWarning ${LANG_SIMPCHINESE} "OpenVR 空间校准器已安装，驱动文件也已复制到 SteamVR；但由于 OpenVR 运行时尚未就绪，部分可选的 SteamVR 集成步骤未能完成。$\r$\n$\r$\n请先启动一次 SteamVR，然后从开始菜单或 SteamVR 面板启动 OpenVR 空间校准器，并在需要时确认 SteamVR 设置中已启用多驱动。"
+LangString IntegrationWarning ${LANG_ENGLISH} "Space Calibrator Next was installed and its driver files were copied to SteamVR, but one or more optional SteamVR integration steps could not be completed because the OpenVR runtime was not ready.$\r$\n$\r$\nStart SteamVR once, then launch Space Calibrator Next from the Start menu or SteamVR and make sure multiple drivers are enabled in SteamVR settings if needed."
+LangString IntegrationWarning ${LANG_SIMPCHINESE} "Space Calibrator Next 已安装，驱动文件也已复制到 SteamVR；但由于 OpenVR 运行时尚未就绪，部分可选的 SteamVR 集成步骤未能完成。$\r$\n$\r$\n请先启动一次 SteamVR，然后从开始菜单或 SteamVR 面板启动 Space Calibrator Next，并在需要时确认 SteamVR 设置中已启用多驱动。"

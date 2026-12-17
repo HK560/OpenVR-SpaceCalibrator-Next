@@ -19,7 +19,7 @@
 name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
 processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
-#define OPENVR_APPLICATION_KEY "pushrax.SpaceCalibrator"
+#define OPENVR_APPLICATION_KEY "hk560.SpaceCalibratorNext"
 
 extern "C" __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 extern "C" __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x00000001;
@@ -98,7 +98,7 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 	fboTextureWidth = 1200;
 	fboTextureHeight = 800;
 
-	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "OpenVR 空间校准器", NULL, NULL);
+	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "Space Calibrator Next", NULL, NULL);
 	if (!glfwWindow)
 		throw std::runtime_error("Failed to create window");
 
@@ -153,13 +153,13 @@ void TryCreateVROverlay()
 		return;
 
 	vr::VROverlayError error = vr::VROverlay()->CreateDashboardOverlay(
-		"pushrax.SpaceCalibrator", "空间校准器",
+		OPENVR_APPLICATION_KEY, "Space Calibrator Next",
 		&overlayMainHandle, &overlayThumbnailHandle
 	);
 
 	if (error == vr::VROverlayError_KeyInUse)
 	{
-		throw std::runtime_error("已有另一个 OpenVR 空间校准器实例正在运行");
+		throw std::runtime_error("已有另一个 Space Calibrator Next 实例正在运行");
 	}
 	else if (error != vr::VROverlayError_None)
 	{
@@ -279,7 +279,7 @@ void RunLoop()
 
 				vr::VROverlay()->ShowKeyboardForOverlay(
 					overlayMainHandle, vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeSingleLine,
-					unFlags, "空间校准器面板", sizeof buf, buf, 0
+					unFlags, "Space Calibrator Next", sizeof buf, buf, 0
 				);
 				keyboardOpen = true;
 			}

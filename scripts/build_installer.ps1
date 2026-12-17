@@ -134,9 +134,9 @@ function Resolve-VCRedist([string]$hint) {
 
 $displayVersion = Resolve-DisplayVersion $Version
 $numericVersion = Convert-ToNumericVersion $displayVersion
-$installerPath = Join-Path $OutputDir "OpenVR-SpaceCalibrator-Setup-$displayVersion.exe"
+$installerPath = Join-Path $OutputDir "SpaceCalibratorNext-Setup-$displayVersion.exe"
 
-Write-Host "Building OpenVR Space Calibrator installer $displayVersion ($numericVersion)"
+Write-Host "Building Space Calibrator Next installer $displayVersion ($numericVersion)"
 
 if (-not $SkipTests) {
     Write-Host "Running unit and simulated integration tests..."
@@ -150,21 +150,21 @@ if (-not $SkipBuild) {
     $msbuild = Find-MSBuild
     $commonArgs = @("/t:Rebuild", "/p:Configuration=$Configuration", "/p:Platform=x64", "/m", "/v:minimal")
 
-    Write-Host "Building OpenVR-SpaceCalibrator ($Configuration|x64)..."
-    & $msbuild (Join-Path $repoRoot "OpenVR-SpaceCalibrator\OpenVR-SpaceCalibrator.vcxproj") @commonArgs
+    Write-Host "Building SpaceCalibratorNext ($Configuration|x64)..."
+    & $msbuild (Join-Path $repoRoot "SpaceCalibratorNext\SpaceCalibratorNext.vcxproj") @commonArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Application build failed with exit code $LASTEXITCODE."
     }
 
-    Write-Host "Building OpenVR-SpaceCalibratorDriver ($Configuration|x64)..."
-    & $msbuild (Join-Path $repoRoot "OpenVR-SpaceCalibratorDriver\OpenVR-SpaceCalibratorDriver.vcxproj") @commonArgs
+    Write-Host "Building SpaceCalibratorNextDriver ($Configuration|x64)..."
+    & $msbuild (Join-Path $repoRoot "SpaceCalibratorNextDriver\SpaceCalibratorNextDriver.vcxproj") @commonArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Driver build failed with exit code $LASTEXITCODE."
     }
 }
 
-$appExe = Join-Path $repoRoot "OpenVR-SpaceCalibrator\x64\$Configuration\OpenVR-SpaceCalibrator.exe"
-$driverDll = Join-Path $repoRoot "OpenVR-SpaceCalibratorDriver\x64\$Configuration\driver_01spacecalibrator.dll"
+$appExe = Join-Path $repoRoot "SpaceCalibratorNext\x64\$Configuration\SpaceCalibratorNext.exe"
+$driverDll = Join-Path $repoRoot "SpaceCalibratorNextDriver\x64\$Configuration\driver_01spacecalibratornext.dll"
 if (-not (Test-Path $appExe)) {
     throw "Application build output was not found: $appExe"
 }
@@ -184,17 +184,17 @@ New-Item -ItemType Directory -Force -Path `
     (Join-Path $stageDir "driver\resources\settings"), `
     (Join-Path $stageDir "driver\bin\win64") | Out-Null
 
-Copy-Item -Force $appExe (Join-Path $stageDir "app\OpenVR-SpaceCalibrator.exe")
+Copy-Item -Force $appExe (Join-Path $stageDir "app\SpaceCalibratorNext.exe")
 Copy-Item -Force (Join-Path $repoRoot "lib\openvr\lib\win64\openvr_api.dll") (Join-Path $stageDir "app\openvr_api.dll")
-Copy-Item -Force (Join-Path $repoRoot "OpenVR-SpaceCalibrator\manifest.vrmanifest") (Join-Path $stageDir "app\manifest.vrmanifest")
-Copy-Item -Force (Join-Path $repoRoot "OpenVR-SpaceCalibrator\icon.png") (Join-Path $stageDir "app\icon.png")
+Copy-Item -Force (Join-Path $repoRoot "SpaceCalibratorNext\manifest.vrmanifest") (Join-Path $stageDir "app\manifest.vrmanifest")
+Copy-Item -Force (Join-Path $repoRoot "SpaceCalibratorNext\icon.png") (Join-Path $stageDir "app\icon.png")
 Copy-Item -Force (Join-Path $repoRoot "LICENSE") (Join-Path $stageDir "app\LICENSE")
 
-$driverSource = Join-Path $repoRoot "OpenVR-SpaceCalibratorDriver\01spacecalibrator"
+$driverSource = Join-Path $repoRoot "SpaceCalibratorNextDriver\01spacecalibratornext"
 Copy-Item -Force (Join-Path $driverSource "driver.vrdrivermanifest") (Join-Path $stageDir "driver\driver.vrdrivermanifest")
 Copy-Item -Force (Join-Path $driverSource "resources\driver.vrresources") (Join-Path $stageDir "driver\resources\driver.vrresources")
 Copy-Item -Force (Join-Path $driverSource "resources\settings\default.vrsettings") (Join-Path $stageDir "driver\resources\settings\default.vrsettings")
-Copy-Item -Force $driverDll (Join-Path $stageDir "driver\bin\win64\driver_01spacecalibrator.dll")
+Copy-Item -Force $driverDll (Join-Path $stageDir "driver\bin\win64\driver_01spacecalibratornext.dll")
 Copy-Item -Force $vcRedist (Join-Path $stageDir "vc_redist.x64.exe")
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -202,7 +202,7 @@ if (Test-Path $installerPath) {
     Remove-Item -Force $installerPath
 }
 
-$iconFile = Join-Path $repoRoot "OpenVR-SpaceCalibrator\OpenVR-SpaceCalibrator.ico"
+$iconFile = Join-Path $repoRoot "SpaceCalibratorNext\SpaceCalibratorNext.ico"
 $licenseFile = Join-Path $repoRoot "LICENSE"
 $scriptFile = Join-Path $repoRoot "install\installer.nsi"
 

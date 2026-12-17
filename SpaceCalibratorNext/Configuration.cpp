@@ -97,7 +97,7 @@ namespace
 			LocalFree(message);
 	}
 
-	const char *RegistryKey = "Software\\OpenVR-SpaceCalibrator";
+	const char *RegistryKey = "Software\\SpaceCalibratorNext";
 
 	std::string ReadRegistryKey()
 	{

@@ -1,4 +1,4 @@
-; OpenVR Space Calibrator installer (NSIS 3 / Unicode, English + Simplified Chinese)
+; Space Calibrator Next installer (NSIS 3 / Unicode, English + Simplified Chinese)
 ;
 ; Build through scripts/build_installer.ps1. Required compile-time defines:
 ;   STAGE_DIR   - folder containing app\, driver\ and vc_redist.x64.exe
@@ -30,10 +30,10 @@ ${UnStrStr}
   !define STAGE_DIR "..\build\installer\stage"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "..\build\installer\OpenVR-SpaceCalibrator-Setup.exe"
+  !define OUT_FILE "..\build\installer\SpaceCalibratorNext-Setup.exe"
 !endif
 !ifndef ICON_FILE
-  !define ICON_FILE "..\OpenVR-SpaceCalibrator\OpenVR-SpaceCalibrator.ico"
+  !define ICON_FILE "..\SpaceCalibratorNext\SpaceCalibratorNext.ico"
 !endif
 !ifndef LICENSE_FILE
   !define LICENSE_FILE "..\LICENSE"
@@ -48,12 +48,12 @@ ${UnStrStr}
   !define VC_REDIST_MIN_BUILD "35211"
 !endif
 
-!define APP_NAME "OpenVR Space Calibrator"
-!define APP_PUBLISHER "OpenVR Space Calibrator Contributors"
-!define APP_EXE "OpenVR-SpaceCalibrator.exe"
-!define DRIVER_DIR "01spacecalibrator"
-!define APP_REG_KEY "Software\OpenVR-SpaceCalibrator"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenVRSpaceCalibrator"
+!define APP_NAME "Space Calibrator Next"
+!define APP_PUBLISHER "HK560"
+!define APP_EXE "SpaceCalibratorNext.exe"
+!define DRIVER_DIR "01spacecalibratornext"
+!define APP_REG_KEY "Software\SpaceCalibratorNext"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SpaceCalibratorNext"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${ICON_FILE}"
@@ -729,7 +729,7 @@ FunctionEnd
 ; Installer sections
 ;--------------------------------
 
-Section "OpenVR Space Calibrator" SecMain
+Section "Space Calibrator Next" SecMain
   SectionIn RO
   SetShellVarContext all
   SetRegView 64
@@ -754,7 +754,7 @@ Section "OpenVR Space Calibrator" SecMain
 
   ; Application files.
   SetOutPath "$INSTDIR"
-  File "${STAGE_DIR}\app\OpenVR-SpaceCalibrator.exe"
+  File "${STAGE_DIR}\app\SpaceCalibratorNext.exe"
   File "${STAGE_DIR}\app\openvr_api.dll"
   File "${STAGE_DIR}\app\manifest.vrmanifest"
   File "${STAGE_DIR}\app\icon.png"
@@ -768,20 +768,15 @@ Section "OpenVR Space Calibrator" SecMain
   SetOutPath "$SteamVRDir\drivers\${DRIVER_DIR}\resources\settings"
   File "${STAGE_DIR}\driver\resources\settings\default.vrsettings"
   SetOutPath "$SteamVRDir\drivers\${DRIVER_DIR}\bin\win64"
-  File "${STAGE_DIR}\driver\bin\win64\driver_01spacecalibrator.dll"
-
-  ; Remove the obsolete pre-1.x driver folder if present.
-  RMDir /r "$SteamVRDir\drivers\000spacecalibrator"
+  File "${STAGE_DIR}\driver\bin\win64\driver_01spacecalibratornext.dll"
 
   ; Shortcuts.
   SetOutPath "$INSTDIR"
-  Delete "$SMPROGRAMS\OpenVR-SpaceCalibrator.lnk"
-  Delete "$DESKTOP\OpenVR-SpaceCalibrator.lnk"
-  CreateShortCut "$SMPROGRAMS\OpenVR Space Calibrator.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortCut "$SMPROGRAMS\Space Calibrator Next.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   ${If} $DesktopShortcut == "1"
-    CreateShortCut "$DESKTOP\OpenVR Space Calibrator.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+    CreateShortCut "$DESKTOP\Space Calibrator Next.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   ${Else}
-    Delete "$DESKTOP\OpenVR Space Calibrator.lnk"
+    Delete "$DESKTOP\Space Calibrator Next.lnk"
   ${EndIf}
 
   ; Registry metadata for upgrades and Add/Remove Programs.
@@ -811,7 +806,7 @@ Section "OpenVR Space Calibrator" SecMain
       StrCpy $IntegrationWarning "1"
       DetailPrint "Warning: could not register the VR manifest (exit code $0): $1"
     ${Else}
-      DetailPrint "Registered the Space Calibrator VR manifest."
+      DetailPrint "Registered the Space Calibrator Next VR manifest."
     ${EndIf}
   ${EndIf}
 
@@ -887,7 +882,7 @@ Section "Uninstall"
   ${EndIf}
 
   ; Remove application files and shortcuts.
-  Delete "$INSTDIR\OpenVR-SpaceCalibrator.exe"
+  Delete "$INSTDIR\SpaceCalibratorNext.exe"
   Delete "$INSTDIR\openvr_api.dll"
   Delete "$INSTDIR\manifest.vrmanifest"
   Delete "$INSTDIR\icon.png"
@@ -897,10 +892,8 @@ Section "Uninstall"
   SetOutPath "$TEMP"
   RMDir "$INSTDIR"
 
-  Delete "$SMPROGRAMS\OpenVR Space Calibrator.lnk"
-  Delete "$SMPROGRAMS\OpenVR-SpaceCalibrator.lnk"
-  Delete "$DESKTOP\OpenVR Space Calibrator.lnk"
-  Delete "$DESKTOP\OpenVR-SpaceCalibrator.lnk"
+  Delete "$SMPROGRAMS\Space Calibrator Next.lnk"
+  Delete "$DESKTOP\Space Calibrator Next.lnk"
 
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
   DeleteRegKey HKLM "${APP_REG_KEY}"

@@ -38,7 +38,7 @@ function Build-And-Run([string]$name, [string[]]$sources) {
     $exePath = Join-Path $buildDir $name
     $objDir = Join-Path $buildDir ($name + "_obj")
     if (-not (Test-Path $objDir)) { New-Item -ItemType Directory -Path $objDir | Out-Null }
-    $clCommand = "`"$vcvars`" x64 >nul && cl /nologo /std:c++14 /EHsc /utf-8 /W3 /O2 /MT /Ilib /Ilib\Eigen /IOpenVR-SpaceCalibrator /Fo:`"$objDir\\`" /Fe:`"$exePath`" $sourceArgs"
+    $clCommand = "`"$vcvars`" x64 >nul && cl /nologo /std:c++14 /EHsc /utf-8 /W3 /O2 /MT /Ilib /Ilib\Eigen /ISpaceCalibratorNext /Fo:`"$objDir\\`" /Fe:`"$exePath`" $sourceArgs"
     Write-Host "Compiling $name..."
     & cmd.exe /c $clCommand
     if ($LASTEXITCODE -ne 0) {
@@ -52,32 +52,32 @@ function Build-And-Run([string]$name, [string[]]$sources) {
 }
 
 $mathSources = @(
-    "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
-    "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
+    "SpaceCalibratorNext\CalibrationMath.cpp",
+    "SpaceCalibratorNext\TemporalAlignment.cpp",
     "tests\calibration_math_tests.cpp"
 )
 Build-And-Run "calibration_math_tests.exe" $mathSources
 
-if (Test-Path "OpenVR-SpaceCalibrator\CalibrationProfile.cpp") {
+if (Test-Path "SpaceCalibratorNext\CalibrationProfile.cpp") {
     $featureSources = @(
-        "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
-        "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
-        "OpenVR-SpaceCalibrator\CalibrationProfile.cpp",
-        "OpenVR-SpaceCalibrator\CalibrationSession.cpp",
-        "OpenVR-SpaceCalibrator\ContinuousCalibration.cpp",
+        "SpaceCalibratorNext\CalibrationMath.cpp",
+        "SpaceCalibratorNext\TemporalAlignment.cpp",
+        "SpaceCalibratorNext\CalibrationProfile.cpp",
+        "SpaceCalibratorNext\CalibrationSession.cpp",
+        "SpaceCalibratorNext\ContinuousCalibration.cpp",
         "tests\profile_session_tests.cpp"
     )
     Build-And-Run "calibration_feature_tests.exe" $featureSources
 }
 
-if (Test-Path "OpenVR-SpaceCalibrator\CalibrationController.cpp") {
+if (Test-Path "SpaceCalibratorNext\CalibrationController.cpp") {
     $integrationSources = @(
-        "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
-        "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
-        "OpenVR-SpaceCalibrator\CalibrationProfile.cpp",
-        "OpenVR-SpaceCalibrator\CalibrationSession.cpp",
-        "OpenVR-SpaceCalibrator\ContinuousCalibration.cpp",
-        "OpenVR-SpaceCalibrator\CalibrationController.cpp",
+        "SpaceCalibratorNext\CalibrationMath.cpp",
+        "SpaceCalibratorNext\TemporalAlignment.cpp",
+        "SpaceCalibratorNext\CalibrationProfile.cpp",
+        "SpaceCalibratorNext\CalibrationSession.cpp",
+        "SpaceCalibratorNext\ContinuousCalibration.cpp",
+        "SpaceCalibratorNext\CalibrationController.cpp",
         "tests\calibration_integration_tests.cpp"
     )
     Build-And-Run "calibration_integration_tests.exe" $integrationSources

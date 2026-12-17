@@ -24,14 +24,14 @@ IPCClient::~IPCClient()
 
 void IPCClient::Connect()
 {
-	LPTSTR pipeName = TEXT(OPENVR_SPACECALIBRATOR_PIPE_NAME);
+	LPTSTR pipeName = TEXT(SPACECALIBRATORNEXT_PIPE_NAME);
 
 	WaitNamedPipe(pipeName, 1000);
 	pipe = CreateFile(pipeName, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
 
 	if (pipe == INVALID_HANDLE_VALUE)
 	{
-		throw std::runtime_error("Space Calibrator driver unavailable. Make sure SteamVR is running, and the Space Calibrator addon is enabled in SteamVR settings.");
+		throw std::runtime_error("Space Calibrator Next driver unavailable. Make sure SteamVR is running, and the Space Calibrator Next addon is enabled in SteamVR settings.");
 	}
 
 	DWORD mode = PIPE_READMODE_MESSAGE;
@@ -44,7 +44,7 @@ void IPCClient::Connect()
 	if (response.type != protocol::ResponseHandshake || response.protocol.version != protocol::Version)
 	{
 		throw std::runtime_error(
-			"Incorrect driver version installed, try reinstalling OpenVR-SpaceCalibrator. (Client: " +
+			"Incorrect driver version installed, try reinstalling Space Calibrator Next. (Client: " +
 			std::to_string(protocol::Version) +
 			", Driver: " +
 			std::to_string(response.protocol.version) +
