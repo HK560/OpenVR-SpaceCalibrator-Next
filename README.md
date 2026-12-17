@@ -42,9 +42,56 @@ As part of first time setup, or when you make a change to your space (e.g. move 
 
 You can calibrate without using the dashboard overlay by unminimizing Space Calibrator after opening SteamVR (it starts minimized). This is required if you're calibrating for a lone HMD without any devices in its tracking system.
 
+### Installer
+
+Prebuilt installers are attached to [GitHub releases](https://github.com/HK560/OpenVR-SpaceCalibrator/releases). The installer is a single standalone `.exe` (English and Simplified Chinese) that bundles the application, the SteamVR driver and the Microsoft Visual C++ Redistributable.
+
+When you run it, it:
+
+- automatically detects SteamVR (existing OpenVR runtime configuration, Steam registry entries, Steam library folders including all libraries listed in `libraryfolders.vdf`, and common locations on fixed drives);
+- installs the application and copies the driver to `<SteamVR>\drivers\01spacecalibrator`;
+- offers a configuration page where you can change the install folder, edit or browse for the SteamVR folder, run auto-detection again, toggle enabling multiple drivers, toggle registering the dashboard overlay and toggle the desktop shortcut;
+- registers the OpenVR manifest and enables `activateMultipleDrivers` through the installed application when SteamVR is ready (a warning is shown if the runtime is not ready yet);
+- refuses to modify files while `vrserver.exe` or `vrmonitor.exe` is running.
+
+The uninstaller removes the application, shortcuts and only the `drivers\01spacecalibrator` folder. Calibration profiles and settings in the registry are kept.
+
+Silent install switches (for deployment scripts):
+
+```powershell
+OpenVR-SpaceCalibrator-Setup-2.0.0.exe /S /STEAMVR="D:\SteamLibrary\steamapps\common\SteamVR" /D="C:\Program Files\OpenVR Space Calibrator" /LANG=2052
+```
+
+- `/S` silent, `/D=<dir>` install folder (must be last), `/LANG=1033` English or `/LANG=2052` Simplified Chinese
+- `/STEAMVR=<dir>` explicit SteamVR folder; otherwise auto-detection is used and the installer exits with code `2` if SteamVR is not found
+- `/NODESKTOP`, `/NOMANIFEST`, `/NOMULTIDRIVERS` skip the corresponding options
+- Exit code `3` means SteamVR (`vrserver.exe` or `vrmonitor.exe`) is running; `Uninstall.exe /S` silently uninstalls
+
+### Building the installer
+
+Prerequisites: Visual Studio 2022 with the C++ x64 build tools (`v143` toolset) and NSIS 3. The first build downloads the official Microsoft `vc_redist.x64.exe` into `build/cache` and verifies its Authenticode signature; it is then embedded in the installer.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_installer.ps1
+```
+
+Pass `-NsisPath <path\to\makensis.exe>` if NSIS is not in a standard location and `-Version 2.0.0` to override the version read from `Version.h`. The script runs the tests, builds both projects, stages the files, compiles the installer and writes `build\installer\OpenVR-SpaceCalibrator-Setup-<version>.exe` plus a `.sha256` file. Use `-SkipTests` or `-SkipBuild` to reuse existing results.
+
+Installer end-to-end tests (silent install/uninstall, SteamVR auto-detection via Steam registry + new and legacy `libraryfolders.vdf` + `openvrpaths.vrpath`, custom directories, upgrade behavior, shortcuts, invalid paths, running-SteamVR guard) can be run against a built installer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\installer_e2e.ps1 -InstallerPath build\installer\OpenVR-SpaceCalibrator-Setup-2.0.0.exe
+```
+
+The test temporarily uses mock SteamVR folders and restores the tester's Steam registry and `openvrpaths.vrpath` afterwards. Do not run it while a real OpenVR Space Calibrator installation exists.
+
+### GitHub Actions
+
+The workflow `.github\workflows\build-installer.yml` runs on `windows-2022` when a `v*` tag is pushed (and can be started manually with `workflow_dispatch`). It installs NSIS, runs the C++ tests, builds both projects and the installer, runs the installer end-to-end test, uploads the installer and SHA256 as workflow artifacts, and for tags creates a GitHub Release with both files attached.
+
 ### Compiling your own build
 
-Open `OpenVR-SpaceCalibrator.sln` in Visual Studio 2017 and build. There are no external dependencies.
+Open `OpenVR-SpaceCalibrator.sln` in Visual Studio 2022 (v143 toolset) and build. MinHook is vendored under `lib/MinHook` and compiled directly into the driver, so no prebuilt hooking library is needed. There are no other external dependencies beyond the bundled `lib` files.
 
 ### The math
 
