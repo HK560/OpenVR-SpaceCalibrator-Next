@@ -592,6 +592,17 @@ namespace
 
 	bool DrawPrimaryButton(const char *label, float width, float height, bool disabled)
 	{
+		UIFonts &fonts = GetUIFonts();
+		ImFont *btnFont = nullptr;
+		if (fonts.heading)
+		{
+			const float headingW = fonts.heading->CalcTextSizeA(GetFontLogicalSize(fonts.heading), FLT_MAX, 0.0f, label).x;
+			if (headingW <= width - 28.0f)
+				btnFont = fonts.heading;
+		}
+		if (btnFont)
+			ImGui::PushFont(btnFont);
+
 		if (disabled)
 		{
 			ImGui::PushStyleColor(ImGuiCol_Button, UIColors::ControlBg);
@@ -600,6 +611,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::TextDisabled);
 			ImGui::Button(label, ImVec2(width, height));
 			ImGui::PopStyleColor(4);
+			if (btnFont) ImGui::PopFont();
 			return false;
 		}
 
@@ -609,14 +621,15 @@ namespace
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 		const bool clicked = ImGui::Button(label, ImVec2(width, height));
 		ImGui::PopStyleColor(4);
+		if (btnFont) ImGui::PopFont();
 		return clicked;
 	}
 
-	void DrawLanguageSelector(bool previewMode, float rightEdgeX, float topY)
+	void DrawLanguageSelector(bool previewMode, float minLeftX, float rightEdgeX, float topY)
 	{
 		UIFonts &fonts = GetUIFonts();
 		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
-		const float fontSize = smallFont->FontSize;
+		const float fontSize = GetFontLogicalSize(smallFont);
 
 		const std::string &currentPref = GetLanguagePreference();
 		const std::string previewText = (currentPref == "auto")
@@ -624,12 +637,14 @@ namespace
 			: std::string(LanguageNativeName(GetActiveLanguage()));
 
 		const ImVec2 textSz = smallFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, previewText.c_str());
-		const float height = 30.0f;
-		const float padLeft = 10.0f;
-		const float iconSize = 14.0f;
-		const float iconGap = 7.0f;
-		const float arrowReserve = 22.0f;
-		const float buttonWidth = (std::min)(210.0f, (std::max)(130.0f, padLeft + iconSize + iconGap + textSz.x + arrowReserve));
+		const float height = UIMetrics::kTopPillHeight;
+		const float padLeft = 12.0f;
+		const float iconSize = 18.0f;
+		const float iconGap = 8.0f;
+		const float arrowReserve = 24.0f;
+		const float maxAllowedWidth = (std::max)(110.0f, rightEdgeX - minLeftX);
+		const float idealWidth = (std::min)(240.0f, (std::max)(145.0f, padLeft + iconSize + iconGap + textSz.x + arrowReserve));
+		const float buttonWidth = (std::min)(idealWidth, maxAllowedWidth);
 
 		ImGui::SetCursorPos(ImVec2(rightEdgeX - buttonWidth, topY));
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -643,7 +658,7 @@ namespace
 			pos,
 			ImVec2(pos.x + buttonWidth, pos.y + height),
 			ImGui::GetColorU32(bgCol),
-			15.0f);
+			height * 0.5f);
 
 		const ImVec2 iconCenter(pos.x + padLeft + iconSize * 0.5f, pos.y + height * 0.5f);
 		DrawGlobeIcon(
@@ -653,7 +668,7 @@ namespace
 			ImGui::GetColorU32(popupOpen ? UIColors::Accent : UIColors::TextSecondary));
 
 		const float textX = pos.x + padLeft + iconSize + iconGap;
-		const float textMaxW = (std::max)(32.0f, buttonWidth - padLeft - iconSize - iconGap - arrowReserve);
+		const float textMaxW = (std::max)(36.0f, buttonWidth - padLeft - iconSize - iconGap - arrowReserve);
 		DrawTruncatedText(
 			drawList,
 			smallFont,
@@ -664,12 +679,12 @@ namespace
 			textMaxW);
 
 		// 右侧极简下三角箭头
-		const float arrowX = pos.x + buttonWidth - 14.0f;
-		const float arrowY = pos.y + height * 0.5f - 2.0f;
+		const float arrowX = pos.x + buttonWidth - 15.0f;
+		const float arrowY = pos.y + height * 0.5f - 2.5f;
 		drawList->AddTriangleFilled(
-			ImVec2(arrowX - 3.5f, arrowY),
-			ImVec2(arrowX + 3.5f, arrowY),
-			ImVec2(arrowX, arrowY + 4.5f),
+			ImVec2(arrowX - 4.5f, arrowY),
+			ImVec2(arrowX + 4.5f, arrowY),
+			ImVec2(arrowX, arrowY + 5.5f),
 			ImGui::GetColorU32(UIColors::TextSecondary));
 
 		if (clicked)
@@ -689,25 +704,28 @@ namespace
 			options.push_back({ LanguageCode(lang), LanguageNativeName(lang) });
 		}
 
-		float maxOptionWidth = 180.0f;
+		ImFont *popupFont = fonts.regular ? fonts.regular : smallFont;
+		const float popupFontSize = GetFontLogicalSize(popupFont);
+		float maxOptionWidth = 220.0f;
 		for (size_t i = 0; i < options.size(); ++i)
 		{
-			const ImVec2 optSz = smallFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, options[i].label.c_str());
-			maxOptionWidth = (std::max)(maxOptionWidth, optSz.x + 16.0f);
+			const ImVec2 optSz = popupFont->CalcTextSizeA(popupFontSize, FLT_MAX, 0.0f, options[i].label.c_str());
+			maxOptionWidth = (std::max)(maxOptionWidth, optSz.x + 20.0f);
 		}
-		const float popupPadding = 16.0f;
+		const float popupPadding = 20.0f;
 		const float popupRightLimit = ImGui::GetIO().DisplaySize.x - 16.0f;
 		const float popupX = (std::min)(pos.x, popupRightLimit - (maxOptionWidth + popupPadding));
 
-		ImGui::SetNextWindowPos(ImVec2(popupX, pos.y + height + 4.0f), ImGuiSetCond_Always);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
-		if (fonts.small) ImGui::PushFont(fonts.small);
+		ImGui::SetNextWindowPos(ImVec2(popupX, pos.y + height + 6.0f), ImGuiSetCond_Always);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 4.0f));
+		if (popupFont) ImGui::PushFont(popupFont);
 		if (ImGui::BeginPopup("##LanguageSelectorPopup"))
 		{
 			for (size_t i = 0; i < options.size(); ++i)
 			{
 				const bool isSelected = (currentPref == options[i].code);
-				if (ImGui::Selectable(options[i].label.c_str(), isSelected, 0, ImVec2(maxOptionWidth, 0.0f)))
+				if (ImGui::Selectable(options[i].label.c_str(), isSelected, 0, ImVec2(maxOptionWidth, 34.0f)))
 				{
 					if (currentPref != options[i].code)
 					{
@@ -724,14 +742,12 @@ namespace
 			}
 			ImGui::EndPopup();
 		}
-		if (fonts.small) ImGui::PopFont();
-		ImGui::PopStyleVar();
+		if (popupFont) ImGui::PopFont();
+		ImGui::PopStyleVar(2);
 	}
 
 	void BuildTopBar(bool previewMode)
 	{
-		UIFonts &fonts = GetUIFonts();
-
 		if (DrawNavTab("##TabCalibration", Tr(TextId::TabCalibration), g_activeTab == MainTab::Calibration))
 		{
 			if (g_activeTab != MainTab::Calibration)
@@ -740,11 +756,13 @@ namespace
 				g_activeTab = MainTab::Calibration;
 			}
 		}
-		ImGui::SameLine(0.0f, 8.0f);
+		ImGui::SameLine(0.0f, 10.0f);
 		if (DrawNavTab("##TabAdvanced", Tr(TextId::TabAdvanced), g_activeTab == MainTab::Advanced))
 		{
 			g_activeTab = MainTab::Advanced;
 		}
+		ImGui::SameLine(0.0f, 12.0f);
+		const float minSelectorLeftX = ImGui::GetCursorPosX();
 
 		// 右侧状态徽标
 		const char *badgeText = Tr(TextId::StatusUncalibrated);
@@ -770,14 +788,11 @@ namespace
 			badgeColor = UIColors::Success;
 		}
 
-		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
-		const ImVec2 badgeTextSz = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, badgeText);
-		const float badgeWidth = 24.0f + 9.0f + 8.0f + badgeTextSz.x;
+		const float badgeWidth = CalcStatusBadgeWidth(badgeText);
 		const float badgeX = ImGui::GetWindowContentRegionMax().x - badgeWidth;
-		ImGui::SameLine();
-		const float topBadgeY = ImGui::GetCursorPosY() + 5.0f;
+		const float topBadgeY = ImGui::GetCursorPosY() + (UIMetrics::kNavTabHeight - UIMetrics::kTopPillHeight) * 0.5f;
 
-		DrawLanguageSelector(previewMode, badgeX - 12.0f, topBadgeY);
+		DrawLanguageSelector(previewMode, minSelectorLeftX, badgeX - 12.0f, topBadgeY);
 
 		ImGui::SetCursorPos(ImVec2(badgeX, topBadgeY));
 		DrawStatusBadge(badgeText, badgeColor);
@@ -790,7 +805,7 @@ namespace
 			ImVec2(lineStart.x + contentWidth, lineStart.y + 4.0f),
 			ImGui::GetColorU32(UIColors::Divider),
 			1.0f);
-		ImGui::Dummy(ImVec2(0.0f, 12.0f));
+		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 	}
 
 	void BuildSystemCombos(const VRState &state, float colWidth, float gap)
@@ -913,8 +928,8 @@ namespace
 			columnState);
 
 		bool hasAny = false;
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 10.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 8.0f));
 		ImGui::BeginChild(childId, ImVec2(width, height), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 
 		const float rowWidth = (std::max)(120.0f, ImGui::GetContentRegionAvailWidth());
@@ -965,8 +980,8 @@ namespace
 		UIFonts &fonts = GetUIFonts();
 		const float totalWidth = ImGui::GetContentRegionAvailWidth();
 		const float totalHeight = ImGui::GetContentRegionAvail().y;
-		const float colGap = 28.0f;
-		const float leftWidth = std::floor((totalWidth - colGap) * 0.56f);
+		const float colGap = 24.0f;
+		const float leftWidth = std::floor((totalWidth - colGap) * 0.58f);
 		const float rightWidth = totalWidth - colGap - leftWidth;
 
 		const ImVec2 topOrigin = ImGui::GetCursorPos();
@@ -985,7 +1000,7 @@ namespace
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
 			ImGui::TextColored(UIColors::TextPrimary, "%s", Tr(TextId::NoTrackedDevicesTitle));
 			if (fonts.heading) ImGui::PopFont();
-			ImGui::Dummy(ImVec2(0.0f, 8.0f));
+			ImGui::Dummy(ImVec2(0.0f, 10.0f));
 			ImGui::TextWrapped("%s", Tr(TextId::NoTrackedDevicesDesc));
 			ImGui::EndChild();
 			ImGui::PopStyleVar();
@@ -1001,11 +1016,11 @@ namespace
 			const float subGap = 14.0f;
 			const float subColW = (leftWidth - subGap) * 0.5f;
 			BuildSystemCombos(state, subColW, subGap);
-			ImGui::Dummy(ImVec2(0.0f, 4.0f));
+			ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
-			const float identifyHeight = 42.0f;
+			const float identifyHeight = 48.0f;
 			const float usedAbove = ImGui::GetCursorPosY() - topOrigin.y;
-			const float listHeight = (std::max)(160.0f, totalHeight - usedAbove - identifyHeight - style.ItemSpacing.y);
+			const float listHeight = (std::max)(180.0f, totalHeight - usedAbove - identifyHeight - style.ItemSpacing.y);
 
 			const std::vector<SelectableDevice> selectableDevices = ToSelectableDevices(state);
 
@@ -1029,8 +1044,8 @@ namespace
 
 			const char *refreshLabel = Tr(TextId::BtnRefreshDevices);
 			const float refreshTextW = ImGui::CalcTextSize(refreshLabel).x;
-			const float refreshWidth = (std::min)(220.0f, (std::max)(150.0f, refreshTextW + 32.0f));
-			const float identifyWidth = (std::max)(120.0f, leftWidth - refreshWidth - subGap);
+			const float refreshWidth = (std::min)(240.0f, (std::max)(175.0f, refreshTextW + 36.0f));
+			const float identifyWidth = (std::max)(140.0f, leftWidth - refreshWidth - subGap);
 
 			const bool canIdentify = (g_spaceSelectionState.reference.selectedId != -1 || g_spaceSelectionState.target.selectedId != -1);
 			const bool identifying = (g_identifyEndTime > now);
@@ -1078,8 +1093,12 @@ namespace
 		ImGui::BeginGroup();
 
 		// 1. 核心设置卡（采样速度 + 校准算法 + 连续校准开关）
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
-		ImGui::BeginChild("CalibrationConfigPanel", ImVec2(rightWidth, 292.0f), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 16.0f));
+		ImGui::BeginChild(
+			"CalibrationConfigPanel",
+			ImVec2(rightWidth, 316.0f),
+			false,
+			ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		const float innerW = ImGui::GetContentRegionAvailWidth();
 
 		DrawSectionCaption(Tr(TextId::SampleSpeedCaption));
@@ -1089,7 +1108,7 @@ namespace
 			Tr(TextId::SpeedVerySlow)
 		};
 		int speedIdx = static_cast<int>(CalCtx.calibrationSpeed);
-		if (DrawSegmentedControl("##SpeedSeg", speedLabels, 3, &speedIdx, innerW, 38.0f))
+		if (DrawSegmentedControl("##SpeedSeg", speedLabels, 3, &speedIdx, innerW, 46.0f))
 			CalCtx.calibrationSpeed = static_cast<CalibrationContext::Speed>(speedIdx);
 
 		ImGui::Dummy(ImVec2(0.0f, 4.0f));
@@ -1099,7 +1118,7 @@ namespace
 			Tr(TextId::AlgoTimeAligned)
 		};
 		int algoIdx = (CalCtx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned) ? 1 : 0;
-		if (DrawSegmentedControl("##AlgoSeg", algoLabels, 2, &algoIdx, innerW, 38.0f))
+		if (DrawSegmentedControl("##AlgoSeg", algoLabels, 2, &algoIdx, innerW, 46.0f))
 		{
 			CalCtx.calibrationAlgorithm = (algoIdx == 1)
 				? CalibrationAlgorithm::TimeAligned
@@ -1114,8 +1133,8 @@ namespace
 			CalCtx.validProfile ? UIColors::TextPrimary : UIColors::TextDisabled,
 			"%s", Tr(TextId::ContinuousCalibrationTitle));
 		ImGui::SameLine();
-		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
-		ImGui::SetCursorPosY(switchY + 2.0f);
+		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - UIMetrics::kToggleSwitchWidth);
+		ImGui::SetCursorPosY(switchY - 1.0f);
 		if (!CalCtx.validProfile)
 			g_continuousModeSelected = false;
 		bool contSelected = g_continuousModeSelected;
@@ -1155,7 +1174,7 @@ namespace
 		const char *ctaLabel = (CalCtx.state == CalibrationState::Begin || CalCtx.state == CalibrationState::Collecting)
 			? Tr(TextId::BtnCalibrating)
 			: (startContinuousMode ? Tr(TextId::BtnStartContinuous) : Tr(TextId::BtnStartCalibration));
-		if (DrawPrimaryButton(ctaLabel, rightWidth, 52.0f, !readyToCalibrate))
+		if (DrawPrimaryButton(ctaLabel, rightWidth, 60.0f, !readyToCalibrate))
 		{
 			if (startContinuousMode)
 			{
@@ -1189,17 +1208,22 @@ namespace
 		}
 
 		// 3. 底部质量结果或 3 步极简引导图
-		const float remainH = (std::max)(96.0f, topOrigin.y + totalHeight - ImGui::GetCursorPosY() - style.ItemSpacing.y * 0.25f);
+		const float remainH = (std::max)(112.0f, topOrigin.y + totalHeight - ImGui::GetCursorPosY() - style.ItemSpacing.y * 0.25f);
 
 		if (CalCtx.hasQualityReport)
 		{
 			if (CalCtx.lastCalibrationSucceeded)
 			{
-				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
-				ImGui::BeginChild("QualitySummaryCard", ImVec2(rightWidth, remainH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 16.0f));
+				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 4.0f));
+				ImGui::BeginChild(
+					"QualitySummaryCard",
+					ImVec2(rightWidth, remainH),
+					false,
+					ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
 				DrawSectionCaption(Tr(TextId::LastQualityCaption));
-				ImGui::Dummy(ImVec2(0.0f, 2.0f));
+				ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
 				ImGui::Columns(3, "QualityCols", false);
 				if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -1225,34 +1249,34 @@ namespace
 
 				if (CalCtx.lastQuality.temporalAligned)
 				{
-					ImGui::Dummy(ImVec2(0.0f, 2.0f));
+					ImGui::Dummy(ImVec2(0.0f, 10.0f));
 					if (fonts.small) ImGui::PushFont(fonts.small);
+					ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Accent);
 					if (CalCtx.lastQuality.estimatedTimeOffsetMs >= 0.0)
 					{
-						ImGui::TextColored(
-							UIColors::Accent,
+						ImGui::TextWrapped(
 							"%s",
 							TrFormat(TextId::TimeAlignedDelayCorrected, CalCtx.lastQuality.estimatedTimeOffsetMs).c_str());
 					}
 					else
 					{
-						ImGui::TextColored(
-							UIColors::Accent,
+						ImGui::TextWrapped(
 							"%s",
 							TrFormat(TextId::TimeAlignedLeadCorrected, std::abs(CalCtx.lastQuality.estimatedTimeOffsetMs)).c_str());
 					}
+					ImGui::PopStyleColor();
 					if (fonts.small) ImGui::PopFont();
 				}
 
 				ImGui::EndChild();
-				ImGui::PopStyleVar();
+				ImGui::PopStyleVar(2);
 			}
 			else if (!CalCtx.lastFailureReason.empty())
 			{
-				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 16.0f));
 				ImGui::BeginChild("FailureSummaryCard", ImVec2(rightWidth, remainH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 				DrawSectionCaption(Tr(TextId::LastFailureCaption));
-				ImGui::Dummy(ImVec2(0.0f, 4.0f));
+				ImGui::Dummy(ImVec2(0.0f, 6.0f));
 				ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Danger);
 				ImGui::TextWrapped("%s", CalCtx.lastFailureReason.c_str());
 				ImGui::PopStyleColor();
@@ -1262,7 +1286,7 @@ namespace
 		}
 		else
 		{
-			DrawThreeStepGuide(rightWidth);
+			DrawThreeStepGuide(rightWidth, (std::min)(remainH, 168.0f));
 		}
 
 		ImGui::EndGroup();
@@ -1273,13 +1297,13 @@ namespace
 		UIFonts &fonts = GetUIFonts();
 		const float totalWidth = ImGui::GetContentRegionAvailWidth();
 		const float totalHeight = ImGui::GetContentRegionAvail().y;
-		const float colGap = 28.0f;
+		const float colGap = 24.0f;
 		const float colWidth = (totalWidth - colGap) * 0.5f;
 		const ImVec2 topOrigin = ImGui::GetCursorPos();
 		const ImGuiStyle &style = ImGui::GetStyle();
 
 		// ---------------- 左栏：6DoF 手动微调 ----------------
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 18.0f));
 		ImGui::BeginChild("ManualEditCard", ImVec2(colWidth, totalHeight), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -1356,7 +1380,7 @@ namespace
 
 			ImGui::Dummy(ImVec2(0.0f, 16.0f));
 			const float btnW = (innerW - 12.0f) * 0.5f;
-			if (DrawPrimaryButton(Tr(TextId::BtnSaveChanges), btnW, 44.0f, false))
+			if (DrawPrimaryButton(Tr(TextId::BtnSaveChanges), btnW, 52.0f, false))
 			{
 				g_hasEditBackup = false;
 				CalCtx.state = CalibrationState::None;
@@ -1364,7 +1388,7 @@ namespace
 					SaveProfile(CalCtx);
 			}
 			ImGui::SameLine(0.0f, 12.0f);
-			if (ImGui::Button(Tr(TextId::BtnRevert), ImVec2(btnW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnRevert), ImVec2(btnW, 52.0f)))
 				RestoreEditBackup();
 		}
 
@@ -1375,10 +1399,10 @@ namespace
 		ImGui::SetCursorPos(ImVec2(topOrigin.x + colWidth + colGap, topOrigin.y));
 		ImGui::BeginGroup();
 
-		const float upperH = std::floor(totalHeight * 0.48f);
-		const float lowerH = (std::max)(120.0f, totalHeight - upperH - style.ItemSpacing.y);
+		const float upperH = std::floor(totalHeight * 0.45f);
+		const float lowerH = (std::max)(140.0f, totalHeight - upperH - style.ItemSpacing.y);
 
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 18.0f));
 		ImGui::BeginChild("ChaperoneCard", ImVec2(colWidth, upperH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 		const float chaperoneInnerW = ImGui::GetContentRegionAvailWidth();
 
@@ -1386,9 +1410,9 @@ namespace
 		ImGui::Text("%s", Tr(TextId::ChaperoneTitle));
 		if (fonts.heading) ImGui::PopFont();
 		DrawSectionCaption(Tr(TextId::ChaperoneSubtitle));
-		ImGui::Dummy(ImVec2(0.0f, 10.0f));
+		ImGui::Dummy(ImVec2(0.0f, 8.0f));
 
-		if (ImGui::Button(Tr(TextId::BtnCopyChaperone), ImVec2(chaperoneInnerW, 44.0f)))
+		if (ImGui::Button(Tr(TextId::BtnCopyChaperone), ImVec2(chaperoneInnerW, 48.0f)))
 		{
 			if (previewMode)
 			{
@@ -1404,18 +1428,18 @@ namespace
 		if (CalCtx.chaperone.valid)
 		{
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			if (ImGui::Button(Tr(TextId::BtnPasteChaperone), ImVec2(chaperoneInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnPasteChaperone), ImVec2(chaperoneInnerW, 48.0f)))
 			{
 				if (!previewMode)
 					ApplyChaperoneBounds();
 			}
 
-			ImGui::Dummy(ImVec2(0.0f, 8.0f));
+			ImGui::Dummy(ImVec2(0.0f, 6.0f));
 			const float toggleY = ImGui::GetCursorPosY();
 			ImGui::Text("%s", Tr(TextId::AutoApplyChaperone));
 			ImGui::SameLine();
-			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
-			ImGui::SetCursorPosY(toggleY + 2.0f);
+			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - UIMetrics::kToggleSwitchWidth);
+			ImGui::SetCursorPosY(toggleY - 1.0f);
 			if (DrawToggleSwitch("##AutoApplyChaperone", &CalCtx.chaperone.autoApply))
 			{
 				if (!previewMode)
@@ -1433,7 +1457,7 @@ namespace
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
 
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 18.0f));
 		ImGui::BeginChild("MaintenanceCard", ImVec2(colWidth, lowerH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 		const float maintInnerW = ImGui::GetContentRegionAvailWidth();
 
@@ -1441,23 +1465,24 @@ namespace
 		ImGui::Text("%s", Tr(TextId::MaintenanceTitle));
 		if (fonts.heading) ImGui::PopFont();
 		DrawSectionCaption(Tr(TextId::MaintenanceSubtitle));
-		ImGui::Dummy(ImVec2(0.0f, 12.0f));
+		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
 		const float rememberSwitchY = ImGui::GetCursorPosY();
 		ImFont *regularFont = fonts.regular ? fonts.regular : ImGui::GetFont();
-		const float rememberLabelMaxW = (std::max)(100.0f, maintInnerW - 56.0f);
+		const float regularLogicalSize = GetFontLogicalSize(regularFont);
+		const float rememberLabelMaxW = (std::max)(100.0f, maintInnerW - UIMetrics::kToggleSwitchWidth - 12.0f);
 		DrawTruncatedText(
 			ImGui::GetWindowDrawList(),
 			regularFont,
-			regularFont->FontSize,
+			regularLogicalSize,
 			ImGui::GetCursorScreenPos(),
 			ImGui::GetColorU32(UIColors::TextPrimary),
 			Tr(TextId::RememberLastDevicesTitle),
 			rememberLabelMaxW);
-		ImGui::Dummy(ImVec2(rememberLabelMaxW, regularFont->FontSize));
+		ImGui::Dummy(ImVec2(rememberLabelMaxW, regularLogicalSize));
 		ImGui::SameLine();
-		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
-		ImGui::SetCursorPosY(rememberSwitchY + 2.0f);
+		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - UIMetrics::kToggleSwitchWidth);
+		ImGui::SetCursorPosY(rememberSwitchY - 1.0f);
 		if (DrawToggleSwitch("##RememberLastDevices", &CalCtx.rememberLastDevices))
 		{
 			if (!previewMode)
@@ -1477,7 +1502,7 @@ namespace
 			ImVec2(maintDivStart.x + maintInnerW, maintDivStart.y),
 			ImGui::GetColorU32(UIColors::Divider),
 			1.0f);
-		ImGui::Dummy(ImVec2(0.0f, 12.0f));
+		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
 		if (g_clearConfirmDeadline > 0.0 && now > g_clearConfirmDeadline)
 			g_clearConfirmDeadline = -1.0;
@@ -1488,7 +1513,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Button, UIColors::ControlBg);
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, UIColors::ControlBg);
 			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::TextDisabled);
-			ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 44.0f));
+			ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 50.0f));
 			ImGui::PopStyleColor(3);
 		}
 		else if (confirmingClear)
@@ -1496,7 +1521,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Button, UIColors::Danger);
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-			if (ImGui::Button(Tr(TextId::BtnConfirmClear), ImVec2(maintInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnConfirmClear), ImVec2(maintInnerW, 50.0f)))
 			{
 				g_clearConfirmDeadline = -1.0;
 				g_hasEditBackup = false;
@@ -1511,7 +1536,7 @@ namespace
 		else
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, UIColors::Danger);
-			if (ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 44.0f)))
+			if (ImGui::Button(Tr(TextId::BtnClearCalibration), ImVec2(maintInnerW, 50.0f)))
 				g_clearConfirmDeadline = now + 2.5;
 			ImGui::PopStyleColor();
 		}
@@ -1544,7 +1569,7 @@ namespace
 			const bool active = (g_previewPreset == items[i].preset);
 			if (active)
 				ImGui::PushStyleColor(ImGuiCol_Button, UIColors::Accent);
-			if (ImGui::Button(items[i].label, ImVec2(0.0f, 24.0f)))
+			if (ImGui::Button(items[i].label, ImVec2(0.0f, 28.0f)))
 			{
 				ApplyPreviewPreset(items[i].preset);
 				if (closePopupOnNonModal && !items[i].isModal)
@@ -1563,7 +1588,7 @@ namespace
 		UIFonts &fonts = GetUIFonts();
 		ImGuiStyle &style = ImGui::GetStyle();
 
-		const float margin = 20.0f;
+		const float margin = 16.0f;
 		ImGui::SetNextWindowPos(ImVec2(margin, margin), ImGuiSetCond_Always);
 		ImGui::SetNextWindowSize(
 			ImVec2(io.DisplaySize.x - margin * 2.0f, io.DisplaySize.y - margin * 2.0f),
@@ -1605,12 +1630,13 @@ namespace
 
 		const float rightEdge = ImGui::GetWindowContentRegionMax().x;
 		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const float smallSize = GetFontLogicalSize(smallFont);
 		const char *refTag = Tr(TextId::TagReference);
 		const char *tgtTag = Tr(TextId::TagTarget);
-		const float refTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, refTag).x;
-		const float tgtTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, tgtTag).x;
-		const float timeW = (rightInfo[0] != '\0') ? smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, rightInfo).x + 16.0f : 0.0f;
-		const float statusClusterW = 14.0f + refTagW + 14.0f + 14.0f + tgtTagW + timeW;
+		const float refTagW = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, refTag).x;
+		const float tgtTagW = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, tgtTag).x;
+		const float timeW = (rightInfo[0] != '\0') ? smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, rightInfo).x + 18.0f : 0.0f;
+		const float statusClusterW = 16.0f + refTagW + 16.0f + 16.0f + tgtTagW + timeW;
 
 		ImGui::SameLine();
 		ImGui::SetCursorPosX((std::max)(ImGui::GetCursorPosX(), rightEdge - statusClusterW));
@@ -1620,48 +1646,48 @@ namespace
 		ImDrawList *headerDrawList = ImGui::GetWindowDrawList();
 		const ImVec2 refPos = ImGui::GetCursorScreenPos();
 		headerDrawList->AddCircleFilled(
-			ImVec2(refPos.x + 4.0f, refPos.y + smallFont->FontSize * 0.52f),
-			4.0f,
+			ImVec2(refPos.x + 5.5f, refPos.y + smallSize * 0.52f),
+			5.5f,
 			ImGui::GetColorU32(t.referenceTracking ? UIColors::Success : UIColors::Danger),
-			12);
-		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
-		ImGui::SameLine(0.0f, 2.0f);
+			14);
+		ImGui::Dummy(ImVec2(14.0f, smallSize));
+		ImGui::SameLine(0.0f, 3.0f);
 		ImGui::TextColored(t.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", refTag);
 
-		ImGui::SameLine(0.0f, 14.0f);
+		ImGui::SameLine(0.0f, 16.0f);
 		const ImVec2 tgtPos = ImGui::GetCursorScreenPos();
 		headerDrawList->AddCircleFilled(
-			ImVec2(tgtPos.x + 4.0f, tgtPos.y + smallFont->FontSize * 0.52f),
-			4.0f,
+			ImVec2(tgtPos.x + 5.5f, tgtPos.y + smallSize * 0.52f),
+			5.5f,
 			ImGui::GetColorU32(t.targetTracking ? UIColors::Success : UIColors::Danger),
-			12);
-		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
-		ImGui::SameLine(0.0f, 2.0f);
+			14);
+		ImGui::Dummy(ImVec2(14.0f, smallSize));
+		ImGui::SameLine(0.0f, 3.0f);
 		ImGui::TextColored(t.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", tgtTag);
 		if (rightInfo[0] != '\0')
 		{
-			ImGui::SameLine(0.0f, 16.0f);
+			ImGui::SameLine(0.0f, 18.0f);
 			ImGui::TextColored(UIColors::TextSecondary, "%s", rightInfo);
 		}
 		if (fonts.small) ImGui::PopFont();
 
-		ImGui::Dummy(ImVec2(0.0f, 8.0f));
+		ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
 		// 2. 主体双栏区
 		const bool showSwitcher = previewMode && g_previewShowSwitcher;
 		const float contentW = ImGui::GetContentRegionAvailWidth();
-		const float buttonHeight = 46.0f;
-		const float previewRowReserve = showSwitcher ? 34.0f : 0.0f;
-		const float logReserve = 46.0f;
-		const float bodyH = (std::max)(260.0f, ImGui::GetContentRegionAvail().y - buttonHeight - logReserve - previewRowReserve - 20.0f);
+		const float buttonHeight = 54.0f;
+		const float previewRowReserve = showSwitcher ? 38.0f : 0.0f;
+		const float logReserve = 48.0f;
+		const float bodyH = (std::max)(300.0f, ImGui::GetContentRegionAvail().y - buttonHeight - logReserve - previewRowReserve - 20.0f);
 		const float colGap = 24.0f;
-		const float leftW = std::floor((contentW - colGap) * 0.55f);
+		const float leftW = std::floor((contentW - colGap) * 0.54f);
 		const float rightW = contentW - colGap - leftW;
 		const ImVec2 bodyOrigin = ImGui::GetCursorPos();
 
 		// 左栏：8 字动态矢量引导图 + 下方主操作口令横幅
 		ImGui::BeginGroup();
-		const float bannerH = 84.0f;
+		const float bannerH = 104.0f;
 		const float diagramH = (std::max)(180.0f, bodyH - bannerH - style.ItemSpacing.y);
 		DrawFigureEightGuide(t, now, leftW, diagramH);
 
@@ -1672,39 +1698,32 @@ namespace
 			bannerPos,
 			ImVec2(bannerPos.x + leftW, bannerPos.y + bannerH),
 			ImGui::GetColorU32(UIColors::SurfaceBg),
-			6.0f);
+			8.0f);
 		drawList->AddRectFilled(
 			bannerPos,
-			ImVec2(bannerPos.x + 5.0f, bannerPos.y + bannerH),
+			ImVec2(bannerPos.x + 6.0f, bannerPos.y + bannerH),
 			ImGui::GetColorU32(accent),
-			2.0f);
+			2.5f);
 
 		const char *title = t.guidanceTitle.empty() ? Tr(TextId::DefaultGuidanceTitle) : t.guidanceTitle.c_str();
 		const char *detail = t.guidanceDetail.empty() ? Tr(TextId::DefaultGuidanceDetail) : t.guidanceDetail.c_str();
-		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x + 18.0f, bannerPos.y + 12.0f));
-		if (fonts.heading) ImGui::PushFont(fonts.heading);
-		ImFont *headingFont = ImGui::GetFont();
+		ImFont *headingFont = fonts.heading ? fonts.heading : ImGui::GetFont();
 		DrawTruncatedText(
 			drawList,
 			headingFont,
-			headingFont->FontSize,
+			GetFontLogicalSize(headingFont),
 			ImVec2(bannerPos.x + 18.0f, bannerPos.y + 12.0f),
 			ImGui::GetColorU32(accent),
 			title,
 			leftW - 32.0f);
-		if (fonts.heading) ImGui::PopFont();
 
-		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x + 18.0f, bannerPos.y + 46.0f));
+		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x + 18.0f, bannerPos.y + 48.0f));
 		if (fonts.small) ImGui::PushFont(fonts.small);
-		DrawTruncatedText(
-			drawList,
-			smallFont,
-			smallFont->FontSize,
-			ImVec2(bannerPos.x + 18.0f, bannerPos.y + 48.0f),
-			ImGui::GetColorU32(UIColors::TextSecondary),
-			detail,
-			leftW - 32.0f);
+		ImGui::PushTextWrapPos(bannerPos.x + leftW - 18.0f);
+		ImGui::TextColored(ImVec4(0.886f, 0.910f, 0.941f, 1.0f), "%s", detail);
+		ImGui::PopTextWrapPos();
 		if (fonts.small) ImGui::PopFont();
+
 		ImGui::SetCursorScreenPos(ImVec2(bannerPos.x, bannerPos.y + bannerH));
 		ImGui::Dummy(ImVec2(leftW, 0.0f));
 		ImGui::EndGroup();
@@ -1715,35 +1734,46 @@ namespace
 		if (isRunning)
 		{
 			const float cardH = std::floor((bodyH - style.ItemSpacing.y * 2.0f) / 3.0f);
+			ImFont *metricFont = fonts.metric ? fonts.metric : (fonts.heading ? fonts.heading : ImGui::GetFont());
 
 			// 仪表 1：有效样本
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
-			ImGui::BeginChild("SampleMeter", ImVec2(rightW, cardH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 14.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 5.0f));
+			ImGui::BeginChild(
+				"SampleMeter",
+				ImVec2(rightW, cardH),
+				false,
+				ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 			const float w1 = ImGui::GetContentRegionAvailWidth();
 			const float sampleFrac = t.targetSamples > 0
 				? (std::max)(0.0f, (std::min)(1.0f, static_cast<float>(t.collectedSamples) / static_cast<float>(t.targetSamples)))
 				: 0.0f;
 			DrawSectionCaption(Tr(TextId::ValidSamplesCaption));
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
-			if (fonts.heading) ImGui::PushFont(fonts.heading);
+			if (metricFont) ImGui::PushFont(metricFont);
 			ImGui::TextColored(UIColors::TextPrimary, "%d / %d", t.collectedSamples, t.targetSamples);
-			if (fonts.heading) ImGui::PopFont();
+			if (metricFont) ImGui::PopFont();
 			char pctBuf[24];
 			snprintf(pctBuf, sizeof(pctBuf), "%d%%", static_cast<int>(sampleFrac * 100.0f + 0.5f));
 			ImGui::SameLine();
-			if (fonts.heading) ImGui::PushFont(fonts.heading);
+			if (metricFont) ImGui::PushFont(metricFont);
 			const float pctW = ImGui::CalcTextSize(pctBuf).x;
 			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - pctW);
 			ImGui::TextColored(accent, "%s", pctBuf);
-			if (fonts.heading) ImGui::PopFont();
+			if (metricFont) ImGui::PopFont();
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			DrawFlatProgressBar(sampleFrac, w1, 10.0f, accent);
+			DrawFlatProgressBar(sampleFrac, w1, 14.0f, accent);
 			ImGui::EndChild();
-			ImGui::PopStyleVar();
+			ImGui::PopStyleVar(2);
 
 			// 仪表 2：转动速度区间尺
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
-			ImGui::BeginChild("SpeedMeter", ImVec2(rightW, cardH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 14.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 5.0f));
+			ImGui::BeginChild(
+				"SpeedMeter",
+				ImVec2(rightW, cardH),
+				false,
+				ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 			const float w2 = ImGui::GetContentRegionAvailWidth();
 			DrawSectionCaption(Tr(TextId::LiveAngularSpeedCaption));
 			ImGui::SameLine();
@@ -1752,20 +1782,25 @@ namespace
 				snprintf(spdBuf, sizeof(spdBuf), "%s", SpeedStateLabel(t.speedState));
 			else
 				snprintf(spdBuf, sizeof(spdBuf), "%s · %.0f °/s", SpeedStateLabel(t.speedState), t.angularSpeedDegPerSec);
-			if (fonts.small) ImGui::PushFont(fonts.small);
+			if (fonts.regular) ImGui::PushFont(fonts.regular);
 			const float spdW = ImGui::CalcTextSize(spdBuf).x;
 			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - spdW);
 			ImGui::TextColored(SpeedAccentColor(t.speedState), "%s", spdBuf);
-			if (fonts.small) ImGui::PopFont();
-			ImGui::Dummy(ImVec2(0.0f, 10.0f));
+			if (fonts.regular) ImGui::PopFont();
+			ImGui::Dummy(ImVec2(0.0f, 8.0f));
 			DrawSpeedGauge(t.angularSpeedDegPerSec, t.speedState, w2);
 			ImGui::EndChild();
-			ImGui::PopStyleVar();
+			ImGui::PopStyleVar(2);
 
 			// 仪表 3：姿态方向覆盖
-			const float lastCardH = (std::max)(80.0f, bodyH - cardH * 2.0f - style.ItemSpacing.y * 2.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
-			ImGui::BeginChild("CoverageMeter", ImVec2(rightW, lastCardH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+			const float lastCardH = (std::max)(96.0f, bodyH - cardH * 2.0f - style.ItemSpacing.y * 2.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 14.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 5.0f));
+			ImGui::BeginChild(
+				"CoverageMeter",
+				ImVec2(rightW, lastCardH),
+				false,
+				ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 			const float w3 = ImGui::GetContentRegionAvailWidth();
 			DrawSectionCaption(Tr(TextId::OrientationCoverageCaption));
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
@@ -1792,53 +1827,59 @@ namespace
 			ImGui::TextColored(covColor, "%s", covText.c_str());
 			if (fonts.heading) ImGui::PopFont();
 			ImGui::Dummy(ImVec2(0.0f, 6.0f));
-			DrawFlatProgressBar(covFrac, w3, 10.0f, covColor);
+			DrawFlatProgressBar(covFrac, w3, 14.0f, covColor);
 			ImGui::EndChild();
-			ImGui::PopStyleVar();
+			ImGui::PopStyleVar(2);
 		}
 		else if (CalCtx.lastCalibrationSucceeded)
 		{
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
-			ImGui::BeginChild("ResultCard", ImVec2(rightW, bodyH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
+			ImFont *metricFont = fonts.metric ? fonts.metric : fonts.heading;
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 20.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 4.0f));
+			ImGui::BeginChild(
+				"ResultCard",
+				ImVec2(rightW, bodyH),
+				false,
+				ImGuiWindowFlags_AlwaysUseWindowPadding | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 			DrawSectionCaption(Tr(TextId::CalibrationResultsCaption));
-			ImGui::Dummy(ImVec2(0.0f, 12.0f));
+			ImGui::Dummy(ImVec2(0.0f, 14.0f));
 
 			ImGui::Columns(2, "ModalResultCols", false);
-			if (fonts.heading) ImGui::PushFont(fonts.heading);
+			if (metricFont) ImGui::PushFont(metricFont);
 			ImGui::TextColored(UIColors::Success, "%.3f°", CalCtx.lastQuality.rotationRmsDeg);
-			if (fonts.heading) ImGui::PopFont();
+			if (metricFont) ImGui::PopFont();
 			DrawSectionCaption(Tr(TextId::MetricRotationRms));
 			ImGui::NextColumn();
 
-			if (fonts.heading) ImGui::PushFont(fonts.heading);
+			if (metricFont) ImGui::PushFont(metricFont);
 			ImGui::TextColored(UIColors::Success, "%.2f mm", CalCtx.lastQuality.positionRmsMm);
-			if (fonts.heading) ImGui::PopFont();
+			if (metricFont) ImGui::PopFont();
 			DrawSectionCaption(Tr(TextId::MetricPositionRms));
 			ImGui::Columns(1);
 
-			ImGui::Dummy(ImVec2(0.0f, 18.0f));
+			ImGui::Dummy(ImVec2(0.0f, 22.0f));
 			ImGui::Columns(2, "ModalResultCols2", false);
-			if (fonts.heading) ImGui::PushFont(fonts.heading);
+			if (metricFont) ImGui::PushFont(metricFont);
 			ImGui::Text("%d / %d", CalCtx.lastQuality.inlierCount, CalCtx.lastQuality.inputCount);
-			if (fonts.heading) ImGui::PopFont();
+			if (metricFont) ImGui::PopFont();
 			DrawSectionCaption(Tr(TextId::ValidInliersCaption));
 			ImGui::NextColumn();
 
 			if (CalCtx.lastQuality.temporalAligned)
 			{
-				if (fonts.heading) ImGui::PushFont(fonts.heading);
+				if (metricFont) ImGui::PushFont(metricFont);
 				ImGui::TextColored(UIColors::Accent, "%+.1f ms", CalCtx.lastQuality.estimatedTimeOffsetMs);
-				if (fonts.heading) ImGui::PopFont();
+				if (metricFont) ImGui::PopFont();
 				DrawSectionCaption(Tr(TextId::TemporalOffsetCaption));
 			}
 			ImGui::Columns(1);
 
 			ImGui::EndChild();
-			ImGui::PopStyleVar();
+			ImGui::PopStyleVar(2);
 		}
 		else
 		{
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 20.0f));
 			ImGui::BeginChild("FailedCard", ImVec2(rightW, bodyH), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 			DrawSectionCaption(Tr(TextId::CalibrationFailedCaption));
 			ImGui::Dummy(ImVec2(0.0f, 10.0f));
@@ -1879,7 +1920,7 @@ namespace
 		}
 
 		// 4. 固定底栏操作按钮
-		const float bottomY = ImGui::GetWindowHeight() - style.WindowPadding.y - buttonHeight - (showSwitcher ? 34.0f : 0.0f);
+		const float bottomY = ImGui::GetWindowHeight() - style.WindowPadding.y - buttonHeight - (showSwitcher ? 38.0f : 0.0f);
 		if (bottomY > ImGui::GetCursorPosY())
 			ImGui::SetCursorPosY(bottomY);
 
@@ -1936,28 +1977,45 @@ namespace
 	{
 		UIFonts &fonts = GetUIFonts();
 		const bool showSwitcher = previewMode && g_previewShowSwitcher;
-		const float footerY = ImGui::GetWindowHeight() - (showSwitcher ? 70.0f : 36.0f);
-		ImGui::SetCursorPos(ImVec2(24.0f, footerY));
+		const float footerY = ImGui::GetWindowHeight() - (showSwitcher ? 76.0f : 38.0f);
+		ImGui::SetCursorPos(ImVec2(20.0f, footerY));
 
-		if (fonts.small) ImGui::PushFont(fonts.small);
-		ImGui::TextColored(UIColors::TextDisabled, "Space Calibrator Next v" SPACECAL_VERSION_STRING "  |  Author: HK560  |  Fork of pushrax/OpenVR-SpaceCalibrator");
+		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const float smallSize = GetFontLogicalSize(smallFont);
+		const char *creditText = "Space Calibrator Next v" SPACECAL_VERSION_STRING "  |  Author: HK560  |  Fork of pushrax/OpenVR-SpaceCalibrator";
+
+		const char *rightHint = nullptr;
+		ImVec4 rightColor = UIColors::TextDisabled;
 		if (runningInOverlay)
 		{
-			const char *hint = Tr(TextId::FooterOverlayHint);
-			const float hintW = ImGui::CalcTextSize(hint).x;
-			ImGui::SameLine();
-			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - hintW);
-			ImGui::TextColored(UIColors::TextDisabled, "%s", hint);
+			rightHint = Tr(TextId::FooterOverlayHint);
 		}
 		else if (showSwitcher)
 		{
-			const char *hint = Tr(TextId::FooterPreviewHint);
-			const float hintW = ImGui::CalcTextSize(hint).x;
-			ImGui::SameLine();
-			ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - hintW);
-			ImGui::TextColored(UIColors::Accent, "%s", hint);
+			rightHint = Tr(TextId::FooterPreviewHint);
+			rightColor = UIColors::Accent;
 		}
-		if (fonts.small) ImGui::PopFont();
+
+		const float rightHintW = rightHint ? smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, rightHint).x : 0.0f;
+		const float availW = ImGui::GetContentRegionAvailWidth();
+		const float leftMaxW = rightHint ? (std::max)(120.0f, availW - rightHintW - 16.0f) : availW;
+
+		DrawTruncatedText(
+			ImGui::GetWindowDrawList(),
+			smallFont,
+			smallSize,
+			ImGui::GetCursorScreenPos(),
+			ImGui::GetColorU32(UIColors::TextDisabled),
+			creditText,
+			leftMaxW);
+
+		if (rightHint)
+		{
+			if (fonts.small) ImGui::PushFont(fonts.small);
+			ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - rightHintW, footerY));
+			ImGui::TextColored(rightColor, "%s", rightHint);
+			if (fonts.small) ImGui::PopFont();
+		}
 	}
 
 	// 独立全画布“持续校准监控”界面：显示滑窗采样、增量/残差、当前变换、实时日志与底部退出按钮
@@ -1973,27 +2031,28 @@ namespace
 		const std::string uptimeStr = TrFormat(TextId::UptimeFmt, totalSec / 60, totalSec % 60);
 
 		ImFont *smallFont = fonts.small ? fonts.small : ImGui::GetFont();
+		const float smallSize = GetFontLogicalSize(smallFont);
 		const char *refTag = Tr(TextId::TagReference);
 		const char *tgtTag = Tr(TextId::TagTarget);
-		const float refTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, refTag).x;
-		const float tgtTagW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, tgtTag).x;
-		const float uptimeW = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, uptimeStr.c_str()).x;
+		const float refTagW = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, refTag).x;
+		const float tgtTagW = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, tgtTag).x;
+		const float uptimeW = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, uptimeStr.c_str()).x;
 		const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-		const float clusterW = 14.0f + refTagW + 14.0f + 14.0f + tgtTagW + 16.0f + uptimeW;
+		const float clusterW = 16.0f + refTagW + 16.0f + 16.0f + tgtTagW + 18.0f + uptimeW;
 
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::Text("%s", Tr(TextId::ContinuousViewTitle));
 		if (fonts.heading) ImGui::PopFont();
 		ImGui::SameLine(0.0f, 12.0f);
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.0f);
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 7.0f);
 
 		const float subtitleMaxW = (std::max)(80.0f, rightEdge - clusterW - ImGui::GetCursorPosX() - 16.0f);
 		const ImVec2 subtitlePos = ImGui::GetCursorScreenPos();
-		ImGui::Dummy(ImVec2(subtitleMaxW, smallFont->FontSize));
+		ImGui::Dummy(ImVec2(subtitleMaxW, smallSize));
 		DrawTruncatedText(
 			ImGui::GetWindowDrawList(),
 			smallFont,
-			smallFont->FontSize,
+			smallSize,
 			subtitlePos,
 			ImGui::GetColorU32(UIColors::TextSecondary),
 			Tr(TextId::ContinuousViewSubtitle),
@@ -2006,32 +2065,32 @@ namespace
 		ImDrawList *topDraw = ImGui::GetWindowDrawList();
 		const ImVec2 refDotPos = ImGui::GetCursorScreenPos();
 		topDraw->AddCircleFilled(
-			ImVec2(refDotPos.x + 4.0f, refDotPos.y + smallFont->FontSize * 0.52f),
-			4.0f,
+			ImVec2(refDotPos.x + 5.5f, refDotPos.y + smallSize * 0.52f),
+			5.5f,
 			ImGui::GetColorU32(ct.referenceTracking ? UIColors::Success : UIColors::Danger),
-			12);
-		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
-		ImGui::SameLine(0.0f, 2.0f);
+			14);
+		ImGui::Dummy(ImVec2(14.0f, smallSize));
+		ImGui::SameLine(0.0f, 3.0f);
 		ImGui::TextColored(ct.referenceTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", refTag);
 
-		ImGui::SameLine(0.0f, 14.0f);
+		ImGui::SameLine(0.0f, 16.0f);
 		const ImVec2 tgtDotPos = ImGui::GetCursorScreenPos();
 		topDraw->AddCircleFilled(
-			ImVec2(tgtDotPos.x + 4.0f, tgtDotPos.y + smallFont->FontSize * 0.52f),
-			4.0f,
+			ImVec2(tgtDotPos.x + 5.5f, tgtDotPos.y + smallSize * 0.52f),
+			5.5f,
 			ImGui::GetColorU32(ct.targetTracking ? UIColors::Success : UIColors::Danger),
-			12);
-		ImGui::Dummy(ImVec2(12.0f, smallFont->FontSize));
-		ImGui::SameLine(0.0f, 2.0f);
+			14);
+		ImGui::Dummy(ImVec2(14.0f, smallSize));
+		ImGui::SameLine(0.0f, 3.0f);
 		ImGui::TextColored(ct.targetTracking ? UIColors::TextPrimary : UIColors::Danger, "%s", tgtTag);
 
-		ImGui::SameLine(0.0f, 16.0f);
+		ImGui::SameLine(0.0f, 18.0f);
 		ImGui::TextColored(UIColors::TextSecondary, "%s", uptimeStr.c_str());
 		if (fonts.small) ImGui::PopFont();
 
 		// 2. 状态横幅（带左侧语义色条 + 绑定设备信息）
 		const float contentW = ImGui::GetContentRegionAvailWidth();
-		const float bannerH = 54.0f;
+		const float bannerH = 56.0f;
 		const ImVec2 bannerPos = ImGui::GetCursorScreenPos();
 		ImGui::Dummy(ImVec2(contentW, bannerH));
 
@@ -2052,12 +2111,12 @@ namespace
 			bannerPos,
 			ImVec2(bannerPos.x + contentW, bannerPos.y + bannerH),
 			ImGui::GetColorU32(UIColors::SurfaceBg),
-			6.0f);
+			8.0f);
 		drawList->AddRectFilled(
 			bannerPos,
-			ImVec2(bannerPos.x + 5.0f, bannerPos.y + bannerH),
+			ImVec2(bannerPos.x + 6.0f, bannerPos.y + bannerH),
 			ImGui::GetColorU32(statusColor),
-			2.0f);
+			2.5f);
 
 		const std::string bindingStr = TrFormat(
 			TextId::BindingBannerFmt,
@@ -2065,14 +2124,14 @@ namespace
 			CalCtx.continuousReferenceSerial.empty() ? "-" : CalCtx.continuousReferenceSerial.c_str(),
 			CalCtx.targetTrackingSystem.empty() ? "-" : CalCtx.targetTrackingSystem.c_str(),
 			CalCtx.continuousTargetSerial.empty() ? "-" : CalCtx.continuousTargetSerial.c_str());
-		const ImVec2 bindSz = smallFont->CalcTextSizeA(smallFont->FontSize, FLT_MAX, 0.0f, bindingStr.c_str());
+		const ImVec2 bindSz = smallFont->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, bindingStr.c_str());
 		const float bindMaxW = (std::min)(bindSz.x, contentW * 0.48f);
 		const float bindStartX = bannerPos.x + contentW - 18.0f - bindMaxW;
 		DrawTruncatedText(
 			drawList,
 			smallFont,
-			smallFont->FontSize,
-			ImVec2(bindStartX, bannerPos.y + (bannerH - smallFont->FontSize) * 0.5f),
+			smallSize,
+			ImVec2(bindStartX, bannerPos.y + (bannerH - smallSize) * 0.5f),
 			ImGui::GetColorU32(UIColors::TextSecondary),
 			bindingStr.c_str(),
 			bindMaxW);
@@ -2081,22 +2140,23 @@ namespace
 			? Tr(TextId::ContinuousWaitingStatus)
 			: CalCtx.continuousStatusMessage.c_str();
 		ImFont *regularFont = fonts.regular ? fonts.regular : ImGui::GetFont();
+		const float regularSize = GetFontLogicalSize(regularFont);
 		const float statusMaxW = (std::max)(100.0f, bindStartX - (bannerPos.x + 18.0f) - 16.0f);
 		DrawTruncatedText(
 			drawList,
 			regularFont,
-			regularFont->FontSize,
-			ImVec2(bannerPos.x + 18.0f, bannerPos.y + (bannerH - regularFont->FontSize) * 0.5f),
+			regularSize,
+			ImVec2(bannerPos.x + 18.0f, bannerPos.y + (bannerH - regularSize) * 0.5f),
 			ImGui::GetColorU32(statusColor),
 			statusText,
 			statusMaxW);
 
 		// 3. 主体左右双栏（左：实时数据面板，右：实时日志面板）
-		const float exitBtnH = 48.0f;
-		const float footerReserve = showSwitcher ? 76.0f : 42.0f;
-		const float bodyH = (std::max)(340.0f, ImGui::GetContentRegionAvail().y - exitBtnH - footerReserve - style.ItemSpacing.y * 2.0f);
-		const float colGap = 24.0f;
-		const float leftW = std::floor((contentW - colGap) * 0.52f);
+		const float exitBtnH = 52.0f;
+		const float footerReserve = showSwitcher ? 80.0f : 44.0f;
+		const float bodyH = (std::max)(360.0f, ImGui::GetContentRegionAvail().y - exitBtnH - footerReserve - style.ItemSpacing.y * 2.0f);
+		const float colGap = 20.0f;
+		const float leftW = std::floor((contentW - colGap) * 0.53f);
 		const float rightW = contentW - colGap - leftW;
 		const ImVec2 bodyOrigin = ImGui::GetCursorPos();
 
@@ -2108,13 +2168,14 @@ namespace
 			ImGuiWindowFlags_NoScrollbar |
 			ImGuiWindowFlags_NoScrollWithMouse;
 		ImGui::BeginGroup();
-		const float card1H = 104.0f;
-		const float card2H = 154.0f;
-		const float card3H = 82.0f;
-		const float card4H = (std::max)(118.0f, bodyH - card1H - card2H - card3H - style.ItemSpacing.y * 3.0f);
+		const float card1H = 108.0f;
+		const float card2H = 162.0f;
+		const float card3H = 90.0f;
+		const float card4H = (std::max)(128.0f, bodyH - card1H - card2H - card3H - style.ItemSpacing.y * 3.0f);
 
 		// 卡 1：滑动窗口采样
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 13.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 12.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 4.0f));
 		ImGui::BeginChild("ContinuousWindowCard", ImVec2(leftW, card1H), false, staticCardFlags);
 		const float w1 = ImGui::GetContentRegionAvailWidth();
 		DrawSectionCaption(Tr(TextId::SlidingWindowSamplesCaption));
@@ -2130,15 +2191,17 @@ namespace
 		ImGui::Text("%d / %d", ct.windowSamples, ct.maxWindowSamples);
 		if (fonts.heading) ImGui::PopFont();
 
+		ImGui::Dummy(ImVec2(0.0f, 2.0f));
 		const float winFrac = ct.maxWindowSamples > 0
 			? static_cast<float>(ct.windowSamples) / static_cast<float>(ct.maxWindowSamples)
 			: 0.0f;
-		DrawFlatProgressBar(winFrac, w1, 8.0f, statusColor);
+		DrawFlatProgressBar(winFrac, w1, 12.0f, statusColor);
 		ImGui::EndChild();
-		ImGui::PopStyleVar();
+		ImGui::PopStyleVar(2);
 
 		// 卡 2：2x2 实时增量与残差指标
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 13.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 12.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 3.0f));
 		ImGui::BeginChild("ContinuousMetricsCard", ImVec2(leftW, card2H), false, staticCardFlags);
 		ImGui::Columns(2, "ContMetricCols", false);
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -2157,7 +2220,7 @@ namespace
 		DrawSectionCaption(Tr(TextId::LastDeltaTranslationCaption));
 		ImGui::Columns(1);
 
-		ImGui::Dummy(ImVec2(0.0f, 4.0f));
+		ImGui::Dummy(ImVec2(0.0f, 8.0f));
 		ImGui::Columns(2, "ContRmsCols", false);
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
 		ImGui::TextColored(UIColors::Success, "%.3f°", ct.lastRotRmsDeg);
@@ -2171,10 +2234,11 @@ namespace
 		DrawSectionCaption(Tr(TextId::DeltaPositionRmsCaption));
 		ImGui::Columns(1);
 		ImGui::EndChild();
-		ImGui::PopStyleVar();
+		ImGui::PopStyleVar(2);
 
 		// 卡 3：运行统计四列条
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 12.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 3.0f));
 		ImGui::BeginChild("ContinuousStatsCard", ImVec2(leftW, card3H), false, staticCardFlags);
 		ImGui::Columns(4, "ContStatCols", false);
 		if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -2201,12 +2265,14 @@ namespace
 		DrawSectionCaption(Tr(TextId::StatAutoSaved));
 		ImGui::Columns(1);
 		ImGui::EndChild();
-		ImGui::PopStyleVar();
+		ImGui::PopStyleVar(2);
 
 		// 卡 4：当前生效空间变换
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 12.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 3.0f));
 		ImGui::BeginChild("ContinuousTransformCard", ImVec2(leftW, card4H), false, staticCardFlags);
 		DrawSectionCaption(Tr(TextId::ActiveTransformCaption));
+		ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
 		ImGui::Columns(3, "ContTransformCols", false);
 		ImGui::Text("%.2f°", CalCtx.calibratedRotation(1));
@@ -2219,6 +2285,7 @@ namespace
 		DrawSectionCaption(Tr(TextId::RollShort));
 		ImGui::Columns(1);
 
+		ImGui::Dummy(ImVec2(0.0f, 6.0f));
 		ImGui::Columns(4, "ContTransPosCols", false);
 		ImGui::Text("%.2f", CalCtx.calibratedTranslation(0));
 		DrawSectionCaption("X (cm)");
@@ -2233,7 +2300,7 @@ namespace
 		DrawSectionCaption(Tr(TextId::ScaleShort));
 		ImGui::Columns(1);
 		ImGui::EndChild();
-		ImGui::PopStyleVar();
+		ImGui::PopStyleVar(2);
 
 		ImGui::EndGroup();
 
@@ -2279,7 +2346,7 @@ namespace
 			ImGui::PushStyleColor(ImGuiCol_Text, logCol);
 			ImGui::TextWrapped("%s", entry.text.c_str());
 			ImGui::PopStyleColor();
-			ImGui::Dummy(ImVec2(0.0f, 2.0f));
+			ImGui::Dummy(ImVec2(0.0f, 4.0f));
 		}
 		if (fonts.small) ImGui::PopFont();
 		if (ct.logRevision != s_lastContinuousLogRevision)
@@ -2324,8 +2391,8 @@ namespace
 			return;
 
 		auto &io = ImGui::GetIO();
-		ImGui::SetNextWindowPos(ImVec2(20.0f, io.DisplaySize.y - 38.0f), ImGuiSetCond_Always);
-		ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - 40.0f, 34.0f), ImGuiSetCond_Always);
+		ImGui::SetNextWindowPos(ImVec2(20.0f, io.DisplaySize.y - 40.0f), ImGuiSetCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - 40.0f, 36.0f), ImGuiSetCond_Always);
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 4.0f));
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, UIColors::SurfaceElevated);
@@ -2378,7 +2445,7 @@ namespace
 		BuildTopBar(previewMode);
 
 		// 中部工作区（外层透明容器，保留底部页脚空间）
-		const float footerSpace = showSwitcher ? 76.0f : 42.0f;
+		const float footerSpace = showSwitcher ? 80.0f : 42.0f;
 		const float workHeight = (std::max)(260.0f, ImGui::GetContentRegionAvail().y - footerSpace);
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 		ImGui::BeginChild("WorkspaceArea", ImVec2(0.0f, workHeight), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

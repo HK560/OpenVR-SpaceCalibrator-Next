@@ -58,6 +58,11 @@ static vr::VROverlayHandle_t overlayMainHandle = 0, overlayThumbnailHandle = 0;
 static GLuint fboHandle = 0, fboTextureHandle = 0;
 static int fboTextureWidth = 0, fboTextureHeight = 0;
 
+// 保持 1200x800 逻辑画布以放大 VR 内视觉比例，同时使用 1.5x FBO 超采样提升清晰度
+static constexpr int kLogicalWidth = 1200;
+static constexpr int kLogicalHeight = 800;
+static constexpr float kFboSupersample = 1.5f;
+
 static char cwd[MAX_PATH];
 
 static std::wstring Utf8ToWide(const std::string &utf8)
@@ -81,7 +86,7 @@ static void RebuildUIFontsIfNeeded()
 
 	ImGuiIO &io = ImGui::GetIO();
 	io.Fonts->Clear();
-	LoadUIFonts(io.Fonts, GetActiveLanguage());
+	LoadUIFonts(io.Fonts, GetActiveLanguage(), kFboSupersample);
 	ImGui_ImplOpenGL3_DestroyFontsTexture();
 	ImGui_ImplOpenGL3_CreateFontsTexture();
 }
@@ -98,10 +103,10 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 	glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
 #endif
 
-	fboTextureWidth = 1200;
-	fboTextureHeight = 800;
+	fboTextureWidth = static_cast<int>(kLogicalWidth * kFboSupersample);
+	fboTextureHeight = static_cast<int>(kLogicalHeight * kFboSupersample);
 
-	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "Space Calibrator Next", NULL, NULL);
+	glfwWindow = glfwCreateWindow(kLogicalWidth, kLogicalHeight, "Space Calibrator Next", NULL, NULL);
 	if (!glfwWindow)
 		throw std::runtime_error(Tr(TextId::ErrWindowCreateFailed));
 
@@ -122,7 +127,7 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 	io.IniFilename = nullptr;
-	LoadUIFonts(io.Fonts, GetActiveLanguage());
+	LoadUIFonts(io.Fonts, GetActiveLanguage(), kFboSupersample);
 	ConsumeLocalizationFontsDirty();
 
 	ImGui_ImplGlfw_InitForOpenGL(glfwWindow, true);
@@ -133,8 +138,10 @@ void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 	glGenTextures(1, &fboTextureHandle);
 	glBindTexture(GL_TEXTURE_2D, fboTextureHandle);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fboTextureWidth, fboTextureHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
 	glGenFramebuffers(1, &fboHandle);
 	glBindFramebuffer(GL_FRAMEBUFFER, fboHandle);
@@ -317,7 +324,11 @@ void RunLoop()
 			}
 		}
 
-		ImGui::GetIO().DisplaySize = ImVec2((float) fboTextureWidth, (float) fboTextureHeight);
+		{
+			ImGuiIO &io = ImGui::GetIO();
+			io.DisplaySize = ImVec2(static_cast<float>(kLogicalWidth), static_cast<float>(kLogicalHeight));
+			io.DisplayFramebufferScale = ImVec2(kFboSupersample, kFboSupersample);
+		}
 
 		RebuildUIFontsIfNeeded();
 		ImGui_ImplGlfw_SetReadMouseFromGlfw(!dashboardVisible);
@@ -341,7 +352,7 @@ void RunLoop()
 		if (width && height)
 		{
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, fboHandle);
-			glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glBlitFramebuffer(0, 0, fboTextureWidth, fboTextureHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 			glfwSwapBuffers(glfwWindow);
 		}
 
@@ -357,7 +368,8 @@ void RunLoop()
 #endif
 				fboTextureHandle;
 
-			vr::HmdVector2_t mouseScale = { (float) fboTextureWidth, (float) fboTextureHeight };
+			// Overlay 鼠标映射必须保持与 ImGui 逻辑坐标系一致，避免 1.5x 超采样后点击偏移
+			vr::HmdVector2_t mouseScale = { static_cast<float>(kLogicalWidth), static_cast<float>(kLogicalHeight) };
 
 			vr::VROverlay()->SetOverlayTexture(overlayMainHandle, &vrTex);
 			vr::VROverlay()->SetOverlayMouseScale(overlayMainHandle, &mouseScale);
@@ -380,7 +392,11 @@ void RunPreviewLoop()
 		int width, height;
 		glfwGetFramebufferSize(glfwWindow, &width, &height);
 
-		ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(fboTextureWidth), static_cast<float>(fboTextureHeight));
+		{
+			ImGuiIO &io = ImGui::GetIO();
+			io.DisplaySize = ImVec2(static_cast<float>(kLogicalWidth), static_cast<float>(kLogicalHeight));
+			io.DisplayFramebufferScale = ImVec2(kFboSupersample, kFboSupersample);
+		}
 
 		RebuildUIFontsIfNeeded();
 		ImGui_ImplGlfw_SetReadMouseFromGlfw(true);
@@ -404,7 +420,7 @@ void RunPreviewLoop()
 		if (width && height)
 		{
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, fboHandle);
-			glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glBlitFramebuffer(0, 0, fboTextureWidth, fboTextureHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 			glfwSwapBuffers(glfwWindow);
 		}
 
@@ -458,7 +474,9 @@ void RunPreviewCapture(const std::wstring &outDir)
 		// 连续渲染多帧确保弹窗与自动布局稳定
 		for (int frame = 0; frame < 4; ++frame)
 		{
-			ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(fboTextureWidth), static_cast<float>(fboTextureHeight));
+			ImGuiIO &io = ImGui::GetIO();
+			io.DisplaySize = ImVec2(static_cast<float>(kLogicalWidth), static_cast<float>(kLogicalHeight));
+			io.DisplayFramebufferScale = ImVec2(kFboSupersample, kFboSupersample);
 			ImGui_ImplOpenGL3_NewFrame();
 			ImGui_ImplGlfw_NewFrame();
 			ImGui::NewFrame();
