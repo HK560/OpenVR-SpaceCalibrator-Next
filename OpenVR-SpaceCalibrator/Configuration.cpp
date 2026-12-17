@@ -1,220 +1,182 @@
 #include "stdafx.h"
 #include "Configuration.h"
+#include "CalibrationProfile.h"
 
-#include <picojson.h>
-
-#include <string>
-#include <iostream>
+#include <cstring>
 #include <fstream>
-#include <iomanip>
-#include <limits>
+#include <iostream>
+#include <sstream>
+#include <string>
 
-static picojson::array FloatArray(const float *buf, int numFloats)
+namespace
 {
-	picojson::array arr;
-
-	for (int i = 0; i < numFloats; i++)
-		arr.push_back(picojson::value(double(buf[i])));
-
-	return arr;
-}
-
-static void LoadFloatArray(const picojson::value &obj, float *buf, int numFloats)
-{
-	if (!obj.is<picojson::array>())
-		throw std::runtime_error("expected array, got " + obj.to_str());
-
-	auto &arr = obj.get<picojson::array>();
-	if (arr.size() != numFloats)
-		throw std::runtime_error("wrong buffer size");
-
-	for (int i = 0; i < numFloats; i++)
-		buf[i] = (float) arr[i].get<double>();
-}
-
-static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
-{
-	picojson::value v;
-	std::string err = picojson::parse(v, stream);
-	if (!err.empty())
-		throw std::runtime_error(err);
-
-	auto arr = v.get<picojson::array>();
-	if (arr.size() < 1)
-		throw std::runtime_error("no profiles in file");
-
-	auto obj = arr[0].get<picojson::object>();
-
-	ctx.referenceTrackingSystem = obj["reference_tracking_system"].get<std::string>();
-	ctx.targetTrackingSystem = obj["target_tracking_system"].get<std::string>();
-	ctx.calibratedRotation(0) = obj["roll"].get<double>();
-	ctx.calibratedRotation(1) = obj["yaw"].get<double>();
-	ctx.calibratedRotation(2) = obj["pitch"].get<double>();
-	ctx.calibratedTranslation(0) = obj["x"].get<double>();
-	ctx.calibratedTranslation(1) = obj["y"].get<double>();
-	ctx.calibratedTranslation(2) = obj["z"].get<double>();
-
-	if (obj["scale"].is<double>())
-		ctx.calibratedScale = obj["scale"].get<double>();
-	else
-		ctx.calibratedScale = 1.0;
-
-	if (obj["calibration_speed"].is<double>())
-		ctx.calibrationSpeed = (CalibrationContext::Speed)(int) obj["calibration_speed"].get<double>();
-
-	if (obj["chaperone"].is<picojson::object>())
+	CalibrationProfileData MakeProfileData(const CalibrationContext &ctx)
 	{
-		auto chaperone = obj["chaperone"].get<picojson::object>();
-		ctx.chaperone.autoApply = chaperone["auto_apply"].get<bool>();
+		CalibrationProfileData data;
+		data.valid = ctx.validProfile;
+		data.referenceTrackingSystem = ctx.referenceTrackingSystem;
+		data.targetTrackingSystem = ctx.targetTrackingSystem;
+		data.rotation = ctx.calibratedRotationQuaternion;
+		data.translationCm = ctx.calibratedTranslation;
+		data.scale = ctx.calibratedScale;
+		data.calibrationSpeed = static_cast<int>(ctx.calibrationSpeed);
 
-		LoadFloatArray(chaperone["play_space_size"], ctx.chaperone.playSpaceSize.v, 2);
-
-		LoadFloatArray(
-			chaperone["standing_center"],
-			(float *) ctx.chaperone.standingCenter.m,
-			sizeof(ctx.chaperone.standingCenter.m) / sizeof(float)
-		);
-
-		if (!chaperone["geometry"].is<picojson::array>())
-			throw std::runtime_error("chaperone geometry is not an array");
-
-		auto &geometry = chaperone["geometry"].get<picojson::array>();
-
-		if (geometry.size() > 0)
+		data.chaperone.valid = ctx.chaperone.valid;
+		data.chaperone.autoApply = ctx.chaperone.autoApply;
+		data.chaperone.playSpaceSize.resize(2);
+		data.chaperone.playSpaceSize[0] = ctx.chaperone.playSpaceSize.v[0];
+		data.chaperone.playSpaceSize[1] = ctx.chaperone.playSpaceSize.v[1];
+		data.chaperone.standingCenter.resize(12);
+		std::memcpy(data.chaperone.standingCenter.data(), ctx.chaperone.standingCenter.m, 12 * sizeof(float));
+		if (!ctx.chaperone.geometry.empty())
 		{
-			ctx.chaperone.geometry.resize(geometry.size() * sizeof(float) / sizeof(ctx.chaperone.geometry[0]));
-			LoadFloatArray(chaperone["geometry"], (float *) ctx.chaperone.geometry.data(), geometry.size());
-
-			ctx.chaperone.valid = true;
+			const size_t floatCount = ctx.chaperone.geometry.size() * sizeof(vr::HmdQuad_t) / sizeof(float);
+			data.chaperone.geometry.resize(floatCount);
+			std::memcpy(data.chaperone.geometry.data(), ctx.chaperone.geometry.data(), floatCount * sizeof(float));
 		}
+		return data;
 	}
 
-	ctx.validProfile = true;
-}
-
-static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
-{
-	if (!ctx.validProfile)
-		return;
-
-	picojson::object profile;
-	profile["reference_tracking_system"].set<std::string>(ctx.referenceTrackingSystem);
-	profile["target_tracking_system"].set<std::string>(ctx.targetTrackingSystem);
-	profile["roll"].set<double>(ctx.calibratedRotation(0));
-	profile["yaw"].set<double>(ctx.calibratedRotation(1));
-	profile["pitch"].set<double>(ctx.calibratedRotation(2));
-	profile["x"].set<double>(ctx.calibratedTranslation(0));
-	profile["y"].set<double>(ctx.calibratedTranslation(1));
-	profile["z"].set<double>(ctx.calibratedTranslation(2));
-	profile["scale"].set<double>(ctx.calibratedScale);
-
-	double speed = (int) ctx.calibrationSpeed;
-	profile["calibration_speed"].set<double>(speed);
-
-	if (ctx.chaperone.valid)
+	CalibrationProfileSettings MakeSettings(const CalibrationContext &ctx)
 	{
-		picojson::object chaperone;
-		chaperone["auto_apply"].set<bool>(ctx.chaperone.autoApply);
-		chaperone["play_space_size"].set<picojson::array>(FloatArray(ctx.chaperone.playSpaceSize.v, 2));
-
-		chaperone["standing_center"].set<picojson::array>(FloatArray(
-			(float *) ctx.chaperone.standingCenter.m,
-			sizeof(ctx.chaperone.standingCenter.m) / sizeof(float)
-		));
-
-		chaperone["geometry"].set<picojson::array>(FloatArray(
-			(float *) ctx.chaperone.geometry.data(),
-			sizeof(ctx.chaperone.geometry[0]) / sizeof(float) * ctx.chaperone.geometry.size()
-		));
-
-		profile["chaperone"].set<picojson::object>(chaperone);
+		CalibrationProfileSettings settings;
+		settings.continuousCalibration = ctx.continuousCalibration;
+		settings.referenceDeviceSerial = ctx.continuousReferenceSerial;
+		settings.targetDeviceSerial = ctx.continuousTargetSerial;
+		return settings;
 	}
 
-	picojson::value profileV;
-	profileV.set<picojson::object>(profile);
-
-	picojson::array profiles;
-	profiles.push_back(profileV);
-
-	picojson::value profilesV;
-	profilesV.set<picojson::array>(profiles);
-
-	out << profilesV.serialize(true);
-}
-
-static void LogRegistryResult(LSTATUS result)
-{
-	char *message;
-	FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER, 0, result, LANG_USER_DEFAULT, (LPSTR)&message, 0, NULL);
-	std::cerr << "Opening registry key: " << message << std::endl;
-}
-
-static const char *RegistryKey = "Software\\OpenVR-SpaceCalibrator";
-
-static std::string ReadRegistryKey()
-{
-	DWORD size = 0;
-	auto result = RegGetValueA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, "Config", RRF_RT_REG_SZ, 0, 0, &size);
-	if (result != ERROR_SUCCESS)
+	void ApplySettings(CalibrationContext &ctx, const CalibrationProfileSettings &settings)
 	{
-		LogRegistryResult(result);
-		return "";
+		ctx.continuousCalibration = settings.continuousCalibration;
+		ctx.continuousReferenceSerial = settings.referenceDeviceSerial;
+		ctx.continuousTargetSerial = settings.targetDeviceSerial;
 	}
 
-	std::string str;
-	str.resize(size);
-
-	result = RegGetValueA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, "Config", RRF_RT_REG_SZ, 0, &str[0], &size);
-	if (result != ERROR_SUCCESS)
+	void ApplyProfile(CalibrationContext &ctx, const CalibrationProfileData &data)
 	{
-		LogRegistryResult(result);
-		return "";
-	}
-	
-	str.resize(size - 1);
-	return str;
-}
+		ctx.referenceTrackingSystem = data.referenceTrackingSystem;
+		ctx.targetTrackingSystem = data.targetTrackingSystem;
+		SetCalibrationRotation(ctx, data.rotation);
+		ctx.calibratedTranslation = data.translationCm;
+		ctx.calibratedScale = data.scale >= 0.01 ? data.scale : 1.0;
+		const int clampedSpeed = data.calibrationSpeed < 0 ? 0 : (data.calibrationSpeed > 2 ? 2 : data.calibrationSpeed);
+		ctx.calibrationSpeed = static_cast<CalibrationContext::Speed>(clampedSpeed);
 
-static void WriteRegistryKey(std::string str)
-{
-	HKEY hkey;
-	auto result = RegCreateKeyExA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, 0, REG_NONE, 0, KEY_ALL_ACCESS, 0, &hkey, 0);
-	if (result != ERROR_SUCCESS)
+		if (data.chaperone.valid)
+		{
+			ctx.chaperone.valid = true;
+			ctx.chaperone.autoApply = data.chaperone.autoApply;
+			if (data.chaperone.playSpaceSize.size() == 2)
+			{
+				ctx.chaperone.playSpaceSize.v[0] = data.chaperone.playSpaceSize[0];
+				ctx.chaperone.playSpaceSize.v[1] = data.chaperone.playSpaceSize[1];
+			}
+			if (data.chaperone.standingCenter.size() == 12)
+				std::memcpy(ctx.chaperone.standingCenter.m, data.chaperone.standingCenter.data(), 12 * sizeof(float));
+			if (!data.chaperone.geometry.empty())
+			{
+				const size_t quadCount = data.chaperone.geometry.size() / (sizeof(vr::HmdQuad_t) / sizeof(float));
+				ctx.chaperone.geometry.resize(quadCount);
+				std::memcpy(ctx.chaperone.geometry.data(), data.chaperone.geometry.data(), quadCount * sizeof(vr::HmdQuad_t));
+			}
+		}
+		ctx.validProfile = true;
+	}
+
+	void LogRegistryResult(LSTATUS result)
 	{
-		LogRegistryResult(result);
-		return;
+		char *message = nullptr;
+		FormatMessageA(
+			FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER,
+			nullptr, result, LANG_USER_DEFAULT, reinterpret_cast<LPSTR>(&message), 0, nullptr);
+		std::cerr << "Opening registry key: " << (message ? message : "") << std::endl;
+		if (message)
+			LocalFree(message);
 	}
 
-	DWORD size = str.size() + 1;
+	const char *RegistryKey = "Software\\OpenVR-SpaceCalibrator";
 
-	result = RegSetValueExA(hkey, "Config", 0, REG_SZ, reinterpret_cast<const BYTE*>(str.c_str()), size);
-	if (result != ERROR_SUCCESS)
-		LogRegistryResult(result);
+	std::string ReadRegistryKey()
+	{
+		DWORD size = 0;
+		auto result = RegGetValueA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, "Config", RRF_RT_REG_SZ, 0, 0, &size);
+		if (result != ERROR_SUCCESS)
+		{
+			LogRegistryResult(result);
+			return "";
+		}
 
-	RegCloseKey(hkey);
+		std::string str;
+		str.resize(size);
+
+		result = RegGetValueA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, "Config", RRF_RT_REG_SZ, 0, &str[0], &size);
+		if (result != ERROR_SUCCESS)
+		{
+			LogRegistryResult(result);
+			return "";
+		}
+
+		str.resize(size > 0 ? size - 1 : 0);
+		return str;
+	}
+
+	void WriteRegistryKey(const std::string &str)
+	{
+		HKEY hkey;
+		auto result = RegCreateKeyExA(HKEY_CURRENT_USER_LOCAL_SETTINGS, RegistryKey, 0, REG_NONE, 0, KEY_ALL_ACCESS, 0, &hkey, 0);
+		if (result != ERROR_SUCCESS)
+		{
+			LogRegistryResult(result);
+			return;
+		}
+
+		const DWORD size = static_cast<DWORD>(str.size() + 1);
+		result = RegSetValueExA(hkey, "Config", 0, REG_SZ, reinterpret_cast<const BYTE*>(str.c_str()), size);
+		if (result != ERROR_SUCCESS)
+			LogRegistryResult(result);
+
+		RegCloseKey(hkey);
+	}
 }
 
 void LoadProfile(CalibrationContext &ctx)
 {
 	ctx.validProfile = false;
 
-	auto str = ReadRegistryKey();
-	if (str == "")
+	const std::string str = ReadRegistryKey();
+	CalibrationProfileData profile;
+	CalibrationProfileSettings settings;
+	std::string error;
+
+	if (str.empty())
 	{
 		std::cout << "Profile is empty" << std::endl;
 		ctx.Clear();
+		ApplySettings(ctx, CalibrationProfileSettings());
 		return;
 	}
 
-	try
+	std::stringstream stream(str);
+	const bool parsed = DeserializeProfiles(stream, profile, settings, &error);
+
+	ctx.Clear();
+	ApplySettings(ctx, settings);
+
+	if (!parsed)
 	{
-		std::stringstream io(str);
-		ParseProfile(ctx, io);
+		std::cerr << "Error loading profile: " << error << std::endl;
+		return;
+	}
+
+	if (profile.valid)
+	{
+		ApplyProfile(ctx, profile);
 		std::cout << "Loaded profile" << std::endl;
 	}
-	catch (const std::runtime_error &e)
+	else
 	{
-		std::cerr << "Error loading profile: " << e.what() << std::endl;
+		std::cout << "Loaded settings without a valid calibration profile" << std::endl;
 	}
 }
 
@@ -222,7 +184,14 @@ void SaveProfile(CalibrationContext &ctx)
 {
 	std::cout << "Saving profile to registry" << std::endl;
 
-	std::stringstream io;
-	WriteProfile(ctx, io);
-	WriteRegistryKey(io.str());
+	const CalibrationProfileData profile = MakeProfileData(ctx);
+	const CalibrationProfileSettings settings = MakeSettings(ctx);
+	std::stringstream stream;
+	std::string error;
+	if (!SerializeProfiles(profile, settings, stream, &error))
+	{
+		std::cerr << "Error serializing profile: " << error << std::endl;
+		return;
+	}
+	WriteRegistryKey(stream.str());
 }

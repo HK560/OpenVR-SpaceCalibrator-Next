@@ -50,3 +50,21 @@ Open `OpenVR-SpaceCalibrator.sln` in Visual Studio 2017 and build. There are no 
 
 See [math.pdf](https://github.com/pushrax/OpenVR-SpaceCalibrator/blob/master/math.pdf) for details.
 If you have some ideas for how to improve the calibration process, let me know!
+
+The current implementation uses quaternion relative-rotation vector alignment with robust outlier rejection, a known-scale augmented translation solve, joint refinement, coverage/condition quality gates, and a single-stage sample collection. Calibration metrics (rotation/position residuals and inlier counts) are shown in the UI and written to the progress log.
+
+### Continuous calibration
+
+Continuous calibration is disabled by default and requires an existing valid calibration profile. Enable it in the UI only when a target device is rigidly mounted to the reference device; it refines small tracking drift incrementally and keeps the manual scale unchanged. Manual calibration and profile editing temporarily suspend continuous updates. Device bindings use device serial numbers and pause with a warning if the bound devices are missing.
+
+### Tests
+
+Pure math/profile/session/continuous-calibration tests plus controller integration tests with a simulated two-space VR environment (including driver-side transform composition) can be built and run from a Visual Studio developer environment:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
+```
+
+The script locates the installed Visual Studio C++ toolchain automatically and does not read or write the Windows registry. It builds three test executables: `calibration_math_tests.exe`, `calibration_feature_tests.exe`, and `calibration_integration_tests.exe`. When validating the app with real VR hardware, back up the `Config` value under `HKCU\Software\Classes\Local Settings\Software\OpenVR-SpaceCalibrator` (written via `HKEY_CURRENT_USER_LOCAL_SETTINGS`) before testing profile save/clear behavior.
+
+Known limitation: the driver applies the manual `scale` to device positions before its world-from-driver translation; with `scale != 1` and a nonzero driver `vecWorldFromDriverTranslation`, manual calibration can carry a small constant translation bias. Continuous incremental updates remain exact for any scale. Keeping `scale = 1` avoids this limitation.

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cmath>
 #include <imgui/imgui.h>
 
 struct VRDevice
@@ -27,6 +28,19 @@ struct VRState
 };
 
 void TextWithWidth(const char *label, const char *text, float width);
+
+static std::string DeviceSerialForId(uint32_t id)
+{
+	if (!vr::VRSystem() || id == static_cast<uint32_t>(-1) || id >= vr::k_unMaxTrackedDeviceCount)
+		return "";
+	char buffer[256];
+	buffer[0] = 0;
+	vr::ETrackedPropertyError error = vr::TrackedProp_Success;
+	vr::VRSystem()->GetStringTrackedDeviceProperty(id, vr::Prop_SerialNumber_String, buffer, sizeof(buffer), &error);
+	if (error != vr::TrackedProp_Success)
+		return "";
+	return std::string(buffer);
+}
 
 VRState LoadVRState();
 void BuildSystemSelection(const VRState &state);
@@ -154,6 +168,50 @@ void BuildMenu(bool runningInOverlay)
 			CalCtx.calibrationSpeed = CalibrationContext::VERY_SLOW;
 
 		ImGui::Columns(1);
+
+		ImGui::Text("");
+		if (CalCtx.validProfile)
+		{
+			if (ImGui::Checkbox(" 启用连续校准（需将目标设备固定在参考设备上）", &CalCtx.continuousCalibration))
+			{
+				if (CalCtx.continuousCalibration)
+				{
+					CalCtx.continuousReferenceSerial = DeviceSerialForId(CalCtx.referenceID);
+					CalCtx.continuousTargetSerial = DeviceSerialForId(CalCtx.targetID);
+					CalCtx.continuousStatusMessage = "连续校准：等待运行";
+				}
+				else
+				{
+					CalCtx.continuousStatusMessage.clear();
+				}
+				SaveProfile(CalCtx);
+			}
+		}
+		else
+		{
+			ImGui::TextDisabled("完成一次校准后可启用连续校准");
+		}
+
+		if (!CalCtx.continuousStatusMessage.empty())
+			ImGui::TextWrapped("%s", CalCtx.continuousStatusMessage.c_str());
+
+		if (CalCtx.hasQualityReport)
+		{
+			if (CalCtx.lastCalibrationSucceeded)
+			{
+				ImGui::Text(
+					"上次校准：旋转残差 %.3f°，位置残差 %.2f mm，内点 %d/%d，剔除 %d",
+					CalCtx.lastQuality.rotationRmsDeg,
+					CalCtx.lastQuality.positionRmsMm,
+					CalCtx.lastQuality.inlierCount,
+					CalCtx.lastQuality.inputCount,
+					CalCtx.lastQuality.rejectedCount);
+			}
+			else if (!CalCtx.lastFailureReason.empty())
+			{
+				ImGui::TextColored(ImColor(0.8f, 0.2f, 0.2f), "上次校准失败：%s", CalCtx.lastFailureReason.c_str());
+			}
+		}
 	}
 	else if (CalCtx.state == CalibrationState::Editing)
 	{
@@ -193,7 +251,7 @@ void BuildMenu(bool runningInOverlay)
 				ImGui::TextWrapped(message.str.c_str());
 				break;
 			case CalibrationContext::Message::Progress:
-				float fraction = (float)message.progress / (float)message.target;
+				float fraction = message.target > 0 ? (float)message.progress / (float)message.target : 0.0f;
 				ImGui::Text("");
 				ImGui::ProgressBar(fraction, ImVec2(-1.0f, 0.0f), "");
 				ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetFontSize() - style.FramePadding.y * 2);
@@ -470,12 +528,20 @@ void BuildProfileEditor()
 	ImGui::SameLine();
 	TextWithWidth("RollLabel", "翻滚角", width);
 
+	const Eigen::Vector3d previousRotation = CalCtx.calibratedRotation;
+
 	ImGui::PushItemWidth(widthF);
 	ImGui::InputDouble("##Yaw", &CalCtx.calibratedRotation(1), 0.1, 1.0, "%.8f");
 	ImGui::SameLine();
 	ImGui::InputDouble("##Pitch", &CalCtx.calibratedRotation(2), 0.1, 1.0, "%.8f");
 	ImGui::SameLine();
 	ImGui::InputDouble("##Roll", &CalCtx.calibratedRotation(0), 0.1, 1.0, "%.8f");
+
+	if ((CalCtx.calibratedRotation - previousRotation).squaredNorm() > 0.0)
+		CalCtx.calibratedRotationQuaternion = NormalizeQuaternion(QuaternionFromEulerAngles(CalCtx.calibratedRotation));
+
+	if (std::abs(std::abs(CalCtx.calibratedRotation(1)) - 90.0) < 1.0)
+		ImGui::TextColored(ImColor(0.9f, 0.7f, 0.2f), "偏航角接近 90°，欧拉角编辑可能不稳定");
 
 	TextWithWidth("XLabel", "X", width);
 	ImGui::SameLine();
@@ -492,6 +558,8 @@ void BuildProfileEditor()
 	TextWithWidth("ScaleLabel", "缩放比例", width);
 
 	ImGui::InputDouble("##Scale", &CalCtx.calibratedScale, 0.0001, 0.01, "%.8f");
+	if (CalCtx.calibratedScale < 0.01)
+		CalCtx.calibratedScale = 0.01;
 	ImGui::PopItemWidth();
 }
 

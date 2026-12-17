@@ -3,12 +3,11 @@
 #include "Configuration.h"
 #include "IPCClient.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
-#include <iostream>
 
 #include <Eigen/Dense>
-
 
 static IPCClient Driver;
 CalibrationContext CalCtx;
@@ -18,351 +17,142 @@ void InitCalibrator()
 	Driver.Connect();
 }
 
-struct Pose
+namespace
 {
-	Eigen::Matrix3d rot;
-	Eigen::Vector3d trans;
-
-	Pose() { }
-	Pose(vr::HmdMatrix34_t hmdMatrix)
+	CalibrationPose MakeCalibrationPose(const vr::HmdMatrix34_t &matrix)
 	{
-		for (int i = 0; i < 3; i++) {
-			for (int j = 0; j < 3; j++) {
-				rot(i,j) = hmdMatrix.m[i][j];
+		Eigen::Matrix3d rotation;
+		for (int row = 0; row < 3; ++row)
+		{
+			for (int column = 0; column < 3; ++column)
+				rotation(row, column) = matrix.m[row][column];
+		}
+		Eigen::Quaterniond quaternion(rotation);
+		quaternion = NormalizeQuaternion(quaternion);
+		const Eigen::Vector3d position(matrix.m[0][3], matrix.m[1][3], matrix.m[2][3]);
+		return CalibrationPose(quaternion, position);
+	}
+
+	vr::HmdQuaternion_t VRRotationQuat(const Eigen::Quaterniond &rotation)
+	{
+		const Eigen::Quaterniond normalized = NormalizeQuaternion(rotation);
+		vr::HmdQuaternion_t result;
+		result.x = normalized.x();
+		result.y = normalized.y();
+		result.z = normalized.z();
+		result.w = normalized.w();
+		return result;
+	}
+
+	vr::HmdVector3d_t VRTranslationVecMeters(const Eigen::Vector3d &translationMeters)
+	{
+		vr::HmdVector3d_t result;
+		result.v[0] = translationMeters(0);
+		result.v[1] = translationMeters(1);
+		result.v[2] = translationMeters(2);
+		return result;
+	}
+
+	struct CachedDeviceProperties
+	{
+		vr::ETrackedDeviceClass deviceClass = vr::TrackedDeviceClass_Invalid;
+		std::string trackingSystem;
+		std::string serial;
+	};
+
+	CachedDeviceProperties g_devicePropertyCache[vr::k_unMaxTrackedDeviceCount];
+	double g_devicePropertyCacheTime = -1.0;
+
+	RuntimePoseSnapshot BuildRuntimeSnapshot(const CalibrationContext &ctx, double time, bool forceRefresh)
+	{
+		RuntimePoseSnapshot snapshot;
+		if (!vr::VRSystem())
+			return snapshot;
+
+		const bool refreshAll = forceRefresh || g_devicePropertyCacheTime < 0.0 ||
+			time < g_devicePropertyCacheTime || (time - g_devicePropertyCacheTime) >= 1.0;
+		if (refreshAll)
+			g_devicePropertyCacheTime = time;
+
+		for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; ++id)
+		{
+			const vr::ETrackedDeviceClass deviceClass = vr::VRSystem()->GetTrackedDeviceClass(id);
+			if (deviceClass == vr::TrackedDeviceClass_Invalid)
+			{
+				g_devicePropertyCache[id].deviceClass = vr::TrackedDeviceClass_Invalid;
+				continue;
 			}
+
+			CachedDeviceProperties &cache = g_devicePropertyCache[id];
+			if (!forceRefresh && cache.deviceClass == deviceClass && !refreshAll &&
+				(deviceClass == vr::TrackedDeviceClass_TrackingReference || !cache.trackingSystem.empty() || !cache.serial.empty()))
+			{
+				// 复用缓存属性，避免连续校准 30Hz 热路径重复读取 OpenVR 设备属性。
+			}
+			else
+			{
+				cache.deviceClass = deviceClass;
+				cache.trackingSystem.clear();
+				cache.serial.clear();
+				if (deviceClass != vr::TrackedDeviceClass_TrackingReference)
+				{
+					char buffer[vr::k_unMaxPropertyStringSize];
+					vr::ETrackedPropertyError error = vr::TrackedProp_Success;
+					buffer[0] = 0;
+					vr::VRSystem()->GetStringTrackedDeviceProperty(
+						id, vr::Prop_TrackingSystemName_String, buffer, vr::k_unMaxPropertyStringSize, &error);
+					if (error == vr::TrackedProp_Success)
+						cache.trackingSystem = buffer;
+
+					error = vr::TrackedProp_Success;
+					buffer[0] = 0;
+					vr::VRSystem()->GetStringTrackedDeviceProperty(
+						id, vr::Prop_SerialNumber_String, buffer, vr::k_unMaxPropertyStringSize, &error);
+					if (error == vr::TrackedProp_Success)
+						cache.serial = buffer;
+				}
+			}
+
+			RuntimeDevice device;
+			device.id = id;
+			device.isHmd = id == vr::k_unTrackedDeviceIndex_Hmd;
+			device.isTrackingReference = deviceClass == vr::TrackedDeviceClass_TrackingReference;
+			device.trackingSystem = cache.trackingSystem;
+			device.serial = cache.serial;
+			if (!device.isTrackingReference && ctx.devicePoses[id].bPoseIsValid)
+			{
+				device.validPose = true;
+				device.pose = MakeCalibrationPose(ctx.devicePoses[id].mDeviceToAbsoluteTracking);
+			}
+
+			snapshot.devices.push_back(device);
 		}
-		trans = Eigen::Vector3d(hmdMatrix.m[0][3], hmdMatrix.m[1][3], hmdMatrix.m[2][3]);
+		return snapshot;
 	}
-	Pose(double x, double y, double z) : trans(Eigen::Vector3d(x,y,z)) { }
-};
 
-struct Sample
-{
-	Pose ref, target;
-	bool valid;
-	Sample() : valid(false) { }
-	Sample(Pose ref, Pose target) : valid(true), ref(ref), target(target) { }
-};
-
-struct DSample
-{
-	bool valid;
-	Eigen::Vector3d ref, target;
-};
-
-bool StartsWith(const std::string &str, const std::string &prefix)
-{
-	if (str.length() < prefix.length())
-		return false;
-
-	return str.compare(0, prefix.length(), prefix) == 0;
-}
-
-bool EndsWith(const std::string &str, const std::string &suffix)
-{
-	if (str.length() < suffix.length())
-		return false;
-
-	return str.compare(str.length() - suffix.length(), suffix.length(), suffix) == 0;
-}
-
-Eigen::Vector3d AxisFromRotationMatrix3(Eigen::Matrix3d rot)
-{
-	return Eigen::Vector3d(rot(2,1) - rot(1,2), rot(0,2) - rot(2,0), rot(1,0) - rot(0,1));
-}
-
-double AngleFromRotationMatrix3(Eigen::Matrix3d rot)
-{
-	return acos((rot(0,0) + rot(1,1) + rot(2,2) - 1.0) / 2.0);
-}
-
-DSample DeltaRotationSamples(Sample s1, Sample s2)
-{
-	// Difference in rotation between samples.
-	auto dref = s1.ref.rot * s2.ref.rot.transpose();
-	auto dtarget = s1.target.rot * s2.target.rot.transpose();
-
-	// When stuck together, the two tracked objects rotate as a pair,
-	// therefore their axes of rotation must be equal between any given pair of samples.
-	DSample ds;
-	ds.ref = AxisFromRotationMatrix3(dref);
-	ds.target = AxisFromRotationMatrix3(dtarget);
-
-	// Reject samples that were too close to each other.
-	auto refA = AngleFromRotationMatrix3(dref);
-	auto targetA = AngleFromRotationMatrix3(dtarget);
-	ds.valid = refA > 0.4 && targetA > 0.4 && ds.ref.norm() > 0.01 && ds.target.norm() > 0.01;
-
-	ds.ref.normalize();
-	ds.target.normalize();
-	return ds;
-}
-
-Eigen::Vector3d CalibrateRotation(const std::vector<Sample> &samples)
-{
-	std::vector<DSample> deltas;
-
-	for (size_t i = 0; i < samples.size(); i++)
+	void ExecuteTransformCommands(const std::vector<RuntimeTransformCommand> &commands)
 	{
-		for (size_t j = 0; j < i; j++)
+		for (size_t i = 0; i < commands.size(); ++i)
 		{
-			auto delta = DeltaRotationSamples(samples[i], samples[j]);
-			if (delta.valid)
-				deltas.push_back(delta);
+			const RuntimeTransformCommand &command = commands[i];
+			protocol::Request req(protocol::RequestSetDeviceTransform);
+			req.setDeviceTransform = {
+				command.id,
+				command.enabled,
+				VRTranslationVecMeters(command.translationMeters),
+				VRRotationQuat(command.rotation),
+				command.scale
+			};
+			Driver.SendBlocking(req);
 		}
 	}
-	char buf[256];
-	snprintf(buf, sizeof buf, "已采集 %zd 个样本，其中有效差值样本 %zd 个\n", samples.size(), deltas.size());
-	CalCtx.Log(buf);
-
-	// Kabsch algorithm
-
-	Eigen::MatrixXd refPoints(deltas.size(), 3), targetPoints(deltas.size(), 3);
-	Eigen::Vector3d refCentroid(0,0,0), targetCentroid(0,0,0);
-
-	for (size_t i = 0; i < deltas.size(); i++)
-	{
-		refPoints.row(i) = deltas[i].ref;
-		refCentroid += deltas[i].ref;
-
-		targetPoints.row(i) = deltas[i].target;
-		targetCentroid += deltas[i].target;
-	}
-
-	refCentroid /= (double) deltas.size();
-	targetCentroid /= (double) deltas.size();
-
-	for (size_t i = 0; i < deltas.size(); i++)
-	{
-		refPoints.row(i) -= refCentroid;
-		targetPoints.row(i) -= targetCentroid;
-	}
-
-	auto crossCV = refPoints.transpose() * targetPoints;
-
-	Eigen::BDCSVD<Eigen::MatrixXd> bdcsvd;
-	auto svd = bdcsvd.compute(crossCV, Eigen::ComputeThinU | Eigen::ComputeThinV);
-
-	Eigen::Matrix3d i = Eigen::Matrix3d::Identity();
-	if ((svd.matrixU() * svd.matrixV().transpose()).determinant() < 0)
-	{
-		i(2,2) = -1;
-	}
-
-	Eigen::Matrix3d rot = svd.matrixV() * i * svd.matrixU().transpose();
-	rot.transposeInPlace();
-
-	Eigen::Vector3d euler = rot.eulerAngles(2, 1, 0) * 180.0 / EIGEN_PI;
-
-	snprintf(buf, sizeof buf, "校准旋转：偏航角=%.2f 俯仰角=%.2f 翻滚角=%.2f\n", euler[1], euler[2], euler[0]);
-	CalCtx.Log(buf);
-	return euler;
-}
-
-Eigen::Vector3d CalibrateTranslation(const std::vector<Sample> &samples)
-{
-	std::vector<std::pair<Eigen::Vector3d, Eigen::Matrix3d>> deltas;
-
-	for (size_t i = 0; i < samples.size(); i++)
-	{
-		for (size_t j = 0; j < i; j++)
-		{
-			auto QAi = samples[i].ref.rot.transpose();
-			auto QAj = samples[j].ref.rot.transpose();
-			auto dQA = QAj - QAi;
-			auto CA = QAj * (samples[j].ref.trans - samples[j].target.trans) - QAi * (samples[i].ref.trans - samples[i].target.trans);
-			deltas.push_back(std::make_pair(CA, dQA));
-
-			auto QBi = samples[i].target.rot.transpose();
-			auto QBj = samples[j].target.rot.transpose();
-			auto dQB = QBj - QBi;
-			auto CB = QBj * (samples[j].ref.trans - samples[j].target.trans) - QBi * (samples[i].ref.trans - samples[i].target.trans);
-			deltas.push_back(std::make_pair(CB, dQB));
-		}
-	}
-
-	Eigen::VectorXd constants(deltas.size() * 3);
-	Eigen::MatrixXd coefficients(deltas.size() * 3, 3);
-
-	for (size_t i = 0; i < deltas.size(); i++)
-	{
-		for (int axis = 0; axis < 3; axis++)
-		{
-			constants(i * 3 + axis) = deltas[i].first(axis);
-			coefficients.row(i * 3 + axis) = deltas[i].second.row(axis);
-		}
-	}
-
-	Eigen::Vector3d trans = coefficients.bdcSvd(Eigen::ComputeThinU | Eigen::ComputeThinV).solve(constants);
-	auto transcm = trans * 100.0;
-
-	char buf[256];
-	snprintf(buf, sizeof buf, "校准平移：x=%.2f y=%.2f z=%.2f\n", transcm[0], transcm[1], transcm[2]);
-	CalCtx.Log(buf);
-	return transcm;
-}
-
-Sample CollectSample(const CalibrationContext &ctx)
-{
-	vr::TrackedDevicePose_t reference, target;
-	reference.bPoseIsValid = false;
-	target.bPoseIsValid = false;
-
-	reference = ctx.devicePoses[ctx.referenceID];
-	target = ctx.devicePoses[ctx.targetID];
-
-	bool ok = true;
-	if (!reference.bPoseIsValid)
-	{
-		CalCtx.Log("参考设备未正在追踪\n"); ok = false;
-	}
-	if (!target.bPoseIsValid)
-	{
-		CalCtx.Log("目标设备未正在追踪\n"); ok = false;
-	}
-	if (!ok)
-	{
-		CalCtx.Log("校准中止！\n");
-		CalCtx.state = CalibrationState::None;
-		return Sample();
-	}
-
-	return Sample(
-		Pose(reference.mDeviceToAbsoluteTracking),
-		Pose(target.mDeviceToAbsoluteTracking)
-	);
-}
-
-vr::HmdQuaternion_t VRRotationQuat(Eigen::Vector3d eulerdeg)
-{
-	auto euler = eulerdeg * EIGEN_PI / 180.0;
-
-	Eigen::Quaterniond rotQuat =
-		Eigen::AngleAxisd(euler(0), Eigen::Vector3d::UnitZ()) *
-		Eigen::AngleAxisd(euler(1), Eigen::Vector3d::UnitY()) *
-		Eigen::AngleAxisd(euler(2), Eigen::Vector3d::UnitX());
-
-	vr::HmdQuaternion_t vrRotQuat;
-	vrRotQuat.x = rotQuat.coeffs()[0];
-	vrRotQuat.y = rotQuat.coeffs()[1];
-	vrRotQuat.z = rotQuat.coeffs()[2];
-	vrRotQuat.w = rotQuat.coeffs()[3];
-	return vrRotQuat;
-}
-
-vr::HmdVector3d_t VRTranslationVec(Eigen::Vector3d transcm)
-{
-	auto trans = transcm * 0.01;
-	vr::HmdVector3d_t vrTrans;
-	vrTrans.v[0] = trans[0];
-	vrTrans.v[1] = trans[1];
-	vrTrans.v[2] = trans[2];
-	return vrTrans;
-}
-
-void ResetAndDisableOffsets(uint32_t id)
-{
-	vr::HmdVector3d_t zeroV;
-	zeroV.v[0] = zeroV.v[1] = zeroV.v[2] = 0;
-
-	vr::HmdQuaternion_t zeroQ;
-	zeroQ.x = 0; zeroQ.y = 0; zeroQ.z = 0; zeroQ.w = 1;
-
-	protocol::Request req(protocol::RequestSetDeviceTransform);
-	req.setDeviceTransform = { id, false, zeroV, zeroQ, 1.0 };
-	Driver.SendBlocking(req);
 }
 
 static_assert(vr::k_unTrackedDeviceIndex_Hmd == 0, "HMD index expected to be 0");
 
-void ScanAndApplyProfile(CalibrationContext &ctx)
-{
-	char buffer[vr::k_unMaxPropertyStringSize];
-	ctx.enabled = ctx.validProfile;
-
-	for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; ++id)
-	{
-		auto deviceClass = vr::VRSystem()->GetTrackedDeviceClass(id);
-		if (deviceClass == vr::TrackedDeviceClass_Invalid)
-			continue;
-
-		/*if (deviceClass == vr::TrackedDeviceClass_HMD) // for debugging unexpected universe switches
-		{
-			vr::ETrackedPropertyError err = vr::TrackedProp_Success;
-			auto universeId = vr::VRSystem()->GetUint64TrackedDeviceProperty(id, vr::Prop_CurrentUniverseId_Uint64, &err);
-			printf("uid %d err %d\n", universeId, err);
-			ResetAndDisableOffsets(id);
-			continue;
-		}*/
-
-		if (!ctx.enabled)
-		{
-			ResetAndDisableOffsets(id);
-			continue;
-		}
-
-		vr::ETrackedPropertyError err = vr::TrackedProp_Success;
-		vr::VRSystem()->GetStringTrackedDeviceProperty(id, vr::Prop_TrackingSystemName_String, buffer, vr::k_unMaxPropertyStringSize, &err);
-
-		if (err != vr::TrackedProp_Success)
-		{
-			ResetAndDisableOffsets(id);
-			continue;
-		}
-
-		std::string trackingSystem(buffer);
-
-		if (id == vr::k_unTrackedDeviceIndex_Hmd)
-		{
-			//auto p = ctx.devicePoses[id].mDeviceToAbsoluteTracking.m;
-			//printf("HMD %d: %f %f %f\n", id, p[0][3], p[1][3], p[2][3]);
-
-			if (trackingSystem != ctx.referenceTrackingSystem)
-			{
-				// Currently using an HMD with a different tracking system than the calibration.
-				ctx.enabled = false;
-			}
-
-			ResetAndDisableOffsets(id);
-			continue;
-		}
-
-		if (trackingSystem != ctx.targetTrackingSystem)
-		{
-			ResetAndDisableOffsets(id);
-			continue;
-		}
-
-		protocol::Request req(protocol::RequestSetDeviceTransform);
-		req.setDeviceTransform = {
-			id,
-			true,
-			VRTranslationVec(ctx.calibratedTranslation),
-			VRRotationQuat(ctx.calibratedRotation),
-			ctx.calibratedScale
-		};
-		Driver.SendBlocking(req);
-	}
-
-	if (ctx.enabled && ctx.chaperone.valid && ctx.chaperone.autoApply)
-	{
-		uint32_t quadCount = 0;
-		vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(nullptr, &quadCount);
-
-		// Heuristic: when SteamVR resets to a blank-ish chaperone, it uses empty geometry,
-		// but manual adjustments (e.g. via a play space mover) will not touch geometry.
-		if (quadCount != ctx.chaperone.geometry.size())
-		{
-			ApplyChaperoneBounds();
-		}
-	}
-}
-
 void StartCalibration()
 {
-	CalCtx.state = CalibrationState::Begin;
-	CalCtx.wantedUpdateInterval = 0.0;
-	CalCtx.messages.clear();
+	StartCalibrationCommand(CalCtx);
 }
 
 void CalibrationTick(double time)
@@ -371,128 +161,26 @@ void CalibrationTick(double time)
 		return;
 
 	auto &ctx = CalCtx;
-	if ((time - ctx.timeLastTick) < 0.05)
-		return;
+	vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+		vr::TrackingUniverseRawAndUncalibrated, 0.0f, ctx.devicePoses, vr::k_unMaxTrackedDeviceCount);
 
-	ctx.timeLastTick = time;
-	vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseRawAndUncalibrated, 0.0f, ctx.devicePoses, vr::k_unMaxTrackedDeviceCount);
+	const RuntimePoseSnapshot snapshot = BuildRuntimeSnapshot(ctx, time, ctx.state == CalibrationState::Begin);
+	const CalibrationTickActions actions = ProcessCalibrationTick(ctx, time, snapshot);
 
-	if (ctx.state == CalibrationState::None)
+	ExecuteTransformCommands(actions.transformCommands);
+
+	if (actions.applyProfile && ctx.enabled && ctx.chaperone.valid && ctx.chaperone.autoApply)
 	{
-		ctx.wantedUpdateInterval = 1.0;
+		uint32_t quadCount = 0;
+		vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(nullptr, &quadCount);
 
-		if ((time - ctx.timeLastScan) >= 1.0)
-		{
-			ScanAndApplyProfile(ctx);
-			ctx.timeLastScan = time;
-		}
-		return;
+		// SteamVR 重置为空白房间边界时使用空几何；手动调整不会清空几何。
+		if (quadCount != ctx.chaperone.geometry.size())
+			ApplyChaperoneBounds();
 	}
 
-	if (ctx.state == CalibrationState::Editing)
-	{
-		ctx.wantedUpdateInterval = 0.1;
-
-		if ((time - ctx.timeLastScan) >= 0.1)
-		{
-			ScanAndApplyProfile(ctx);
-			ctx.timeLastScan = time;
-		}
-		return;
-	}
-
-	if (ctx.state == CalibrationState::Begin)
-	{
-		bool ok = true;
-
-		char referenceSerial[256], targetSerial[256];
-		vr::VRSystem()->GetStringTrackedDeviceProperty(ctx.referenceID, vr::Prop_SerialNumber_String, referenceSerial, 256);
-		vr::VRSystem()->GetStringTrackedDeviceProperty(ctx.targetID, vr::Prop_SerialNumber_String, targetSerial, 256);
-
-		char buf[256];
-		snprintf(buf, sizeof buf, "参考设备 ID：%d，序列号：%s\n", ctx.referenceID, referenceSerial);
-		CalCtx.Log(buf);
-		snprintf(buf, sizeof buf, "目标设备 ID：%d，序列号：%s\n", ctx.targetID, targetSerial);
-		CalCtx.Log(buf);
-
-		if (ctx.referenceID == -1)
-		{
-			CalCtx.Log("缺少参考设备\n"); ok = false;
-		}
-		else if (!ctx.devicePoses[ctx.referenceID].bPoseIsValid)
-		{
-			CalCtx.Log("参考设备未正在追踪\n"); ok = false;
-		}
-
-		if (ctx.targetID == -1)
-		{
-			CalCtx.Log("缺少目标设备\n"); ok = false;
-		}
-		else if (!ctx.devicePoses[ctx.targetID].bPoseIsValid)
-		{
-			CalCtx.Log("目标设备未正在追踪\n"); ok = false;
-		}
-
-		if (!ok)
-		{
-			ctx.state = CalibrationState::None;
-			CalCtx.Log("校准中止！\n");
-			return;
-		}
-
-		ResetAndDisableOffsets(ctx.targetID);
-		ctx.state = CalibrationState::Rotation;
-		ctx.wantedUpdateInterval = 0.0;
-
-		CalCtx.Log("开始校准...\n");
-		return;
-	}
-
-	auto sample = CollectSample(ctx);
-	if (!sample.valid)
-	{
-		return;
-	}
-
-	static std::vector<Sample> samples;
-	samples.push_back(sample);
-
-	CalCtx.Progress(samples.size(), CalCtx.SampleCount());
-
-	if (samples.size() == CalCtx.SampleCount())
-	{
-		CalCtx.Log("\n");
-		if (ctx.state == CalibrationState::Rotation)
-		{
-			ctx.calibratedRotation = CalibrateRotation(samples);
-
-			auto vrRotQuat = VRRotationQuat(ctx.calibratedRotation);
-
-			protocol::Request req(protocol::RequestSetDeviceTransform);
-			req.setDeviceTransform = { ctx.targetID, true, vrRotQuat };
-			Driver.SendBlocking(req);
-
-			ctx.state = CalibrationState::Translation;
-		}
-		else if (ctx.state == CalibrationState::Translation)
-		{
-			ctx.calibratedTranslation = CalibrateTranslation(samples);
-
-			auto vrTrans = VRTranslationVec(ctx.calibratedTranslation);
-
-			protocol::Request req(protocol::RequestSetDeviceTransform);
-			req.setDeviceTransform = { ctx.targetID, true, vrTrans };
-			Driver.SendBlocking(req);
-
-			ctx.validProfile = true;
-			SaveProfile(ctx);
-			CalCtx.Log("校准完成，配置已保存\n");
-
-			ctx.state = CalibrationState::None;
-		}
-
-		samples.clear();
-	}
+	if (actions.saveProfile)
+		SaveProfile(ctx);
 }
 
 void LoadChaperoneBounds()
@@ -503,7 +191,8 @@ void LoadChaperoneBounds()
 	vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(nullptr, &quadCount);
 
 	CalCtx.chaperone.geometry.resize(quadCount);
-	vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], &quadCount);
+	if (quadCount > 0)
+		vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], &quadCount);
 	vr::VRChaperoneSetup()->GetWorkingStandingZeroPoseToRawTrackingPose(&CalCtx.chaperone.standingCenter);
 	vr::VRChaperoneSetup()->GetWorkingPlayAreaSize(&CalCtx.chaperone.playSpaceSize.v[0], &CalCtx.chaperone.playSpaceSize.v[1]);
 	CalCtx.chaperone.valid = true;
@@ -512,7 +201,9 @@ void LoadChaperoneBounds()
 void ApplyChaperoneBounds()
 {
 	vr::VRChaperoneSetup()->RevertWorkingCopy();
-	vr::VRChaperoneSetup()->SetWorkingCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], CalCtx.chaperone.geometry.size());
+	if (!CalCtx.chaperone.geometry.empty())
+		vr::VRChaperoneSetup()->SetWorkingCollisionBoundsInfo(
+			&CalCtx.chaperone.geometry[0], static_cast<uint32_t>(CalCtx.chaperone.geometry.size()));
 	vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose(&CalCtx.chaperone.standingCenter);
 	vr::VRChaperoneSetup()->SetWorkingPlayAreaSize(CalCtx.chaperone.playSpaceSize.v[0], CalCtx.chaperone.playSpaceSize.v[1]);
 	vr::VRChaperoneSetup()->CommitWorkingCopy(vr::EChaperoneConfigFile_Live);
