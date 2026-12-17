@@ -1056,6 +1056,129 @@ namespace
 			Check(!ctx.lastCalibrationSucceeded, "persistent tracking loss marks calibration failed");
 		}
 	}
+
+	void TestRememberedDeviceRecording()
+	{
+		// 1. 手动校准成功且 rememberLastDevices=true：记录本次校准设备。
+		{
+			SyntheticFixture fixture = MakeFixture(8401);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			ctx.rememberLastDevices = true;
+			bool sawSave = false;
+			int ticks = 0;
+			const bool completed = RunManualCalibration(ctx, env, 10.0, 1.0 / 90.0, 400, sawSave, ticks);
+			Check(completed && sawSave, "remembered device fixture manual calibration completes");
+			Check(ctx.lastReferenceTrackingSystem == "REF" && ctx.lastReferenceDeviceSerial == "REF1",
+				"manual calibration remembers reference device");
+			Check(ctx.lastTargetTrackingSystem == "TGT" && ctx.lastTargetDeviceSerial == "TGT2",
+				"manual calibration remembers target device");
+			Check(ctx.pendingCalibrationReferenceSerial.empty() && ctx.pendingCalibrationTargetSerial.empty(),
+				"pending calibration device serials cleared after success");
+
+			// Clear() 清除校准参数后仍保留记忆开关与上次校准设备。
+			ctx.Clear();
+			Check(ctx.rememberLastDevices, "Clear preserves rememberLastDevices");
+			Check(ctx.lastReferenceTrackingSystem == "REF" && ctx.lastReferenceDeviceSerial == "REF1",
+				"Clear preserves last remembered reference device");
+			Check(ctx.lastTargetTrackingSystem == "TGT" && ctx.lastTargetDeviceSerial == "TGT2",
+				"Clear preserves last remembered target device");
+		}
+
+		// 2. 校准失败或取消不覆盖已有记忆设备。
+		{
+			SyntheticFixture fixture = MakeFixture(8402);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			ctx.rememberLastDevices = true;
+			ctx.lastReferenceTrackingSystem = "OLD_REF_SYS";
+			ctx.lastReferenceDeviceSerial = "OLD_REF_SER";
+			ctx.lastTargetTrackingSystem = "OLD_TGT_SYS";
+			ctx.lastTargetDeviceSerial = "OLD_TGT_SER";
+
+			env.targetTrackingValid = false;
+			StartCalibrationCommand(ctx);
+			StepManualPose(ctx, env, 1.0, test_helpers::MakeFigureEightPose(0.0, 2.0));
+			Check(ctx.lastReferenceDeviceSerial == "OLD_REF_SER" && ctx.lastTargetDeviceSerial == "OLD_TGT_SER",
+				"Begin failure preserves existing remembered devices");
+
+			env.targetTrackingValid = true;
+			StartCalibrationCommand(ctx);
+			StepManualPose(ctx, env, 2.0, test_helpers::MakeFigureEightPose(0.1, 2.0));
+			CancelCalibrationCommand(ctx);
+			Check(ctx.lastReferenceDeviceSerial == "OLD_REF_SER" && ctx.lastTargetDeviceSerial == "OLD_TGT_SER",
+				"Cancel calibration preserves existing remembered devices");
+			Check(ctx.pendingCalibrationReferenceSerial.empty() && ctx.pendingCalibrationTargetSerial.empty(),
+				"Cancel clears pending calibration devices");
+		}
+
+		// 3. rememberLastDevices=false 时校准成功不覆盖旧记忆设备。
+		{
+			SyntheticFixture fixture = MakeFixture(8403);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			ctx.rememberLastDevices = false;
+			ctx.lastReferenceTrackingSystem = "KEEP_REF_SYS";
+			ctx.lastReferenceDeviceSerial = "KEEP_REF_SER";
+			ctx.lastTargetTrackingSystem = "KEEP_TGT_SYS";
+			ctx.lastTargetDeviceSerial = "KEEP_TGT_SER";
+
+			bool sawSave = false;
+			int ticks = 0;
+			const bool completed = RunManualCalibration(ctx, env, 10.0, 1.0 / 90.0, 400, sawSave, ticks);
+			Check(completed, "disabled memory calibration completes");
+			Check(ctx.lastReferenceTrackingSystem == "KEEP_REF_SYS" && ctx.lastReferenceDeviceSerial == "KEEP_REF_SER",
+				"disabled memory preserves old reference device");
+			Check(ctx.lastTargetTrackingSystem == "KEEP_TGT_SYS" && ctx.lastTargetDeviceSerial == "KEEP_TGT_SER",
+				"disabled memory preserves old target device");
+		}
+
+		// 4. 启动持续校准时，开启记忆则更新记忆设备，关闭记忆则不覆盖。
+		{
+			CalibrationRuntimeState ctx;
+			ctx.validProfile = true;
+			ctx.referenceTrackingSystem = "REF";
+			ctx.targetTrackingSystem = "TGT";
+			ctx.rememberLastDevices = true;
+			StartContinuousCalibrationCommand(ctx, "CONT-REF-1", "CONT-TGT-2");
+			Check(ctx.lastReferenceTrackingSystem == "REF" && ctx.lastReferenceDeviceSerial == "CONT-REF-1",
+				"continuous calibration start updates remembered reference device");
+			Check(ctx.lastTargetTrackingSystem == "TGT" && ctx.lastTargetDeviceSerial == "CONT-TGT-2",
+				"continuous calibration start updates remembered target device");
+
+			ctx.rememberLastDevices = false;
+			StartContinuousCalibrationCommand(ctx, "CONT-REF-3", "CONT-TGT-4");
+			Check(ctx.lastReferenceDeviceSerial == "CONT-REF-1" && ctx.lastTargetDeviceSerial == "CONT-TGT-2",
+				"continuous calibration with memory disabled preserves previous remembered devices");
+		}
+
+		// 5. 若某侧设备序列号为空（异常驱动），不得用空串覆盖原有有效记忆设备。
+		{
+			SyntheticFixture fixture = MakeFixture(8404);
+			SimulatedVrEnvironment &env = fixture.env;
+			env.devices[2].serial.clear(); // 目标设备 TGT2 序列号为空
+
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			ctx.rememberLastDevices = true;
+			ctx.lastReferenceTrackingSystem = "OLD_REF_SYS";
+			ctx.lastReferenceDeviceSerial = "OLD_REF_SER";
+			ctx.lastTargetTrackingSystem = "KEEP_TGT_SYS";
+			ctx.lastTargetDeviceSerial = "KEEP_TGT_SER";
+
+			bool sawSave = false;
+			int ticks = 0;
+			const bool completed = RunManualCalibration(ctx, env, 10.0, 1.0 / 90.0, 400, sawSave, ticks);
+			Check(completed, "calibration with empty target serial completes");
+			Check(ctx.lastReferenceTrackingSystem == "REF" && ctx.lastReferenceDeviceSerial == "REF1",
+				"non-empty reference device serial updates remembered reference");
+			Check(ctx.lastTargetTrackingSystem == "KEEP_TGT_SYS" && ctx.lastTargetDeviceSerial == "KEEP_TGT_SER",
+				"empty target device serial must not overwrite existing remembered target");
+		}
+	}
 }
 
 int main()
@@ -1068,6 +1191,7 @@ int main()
 	TestProfilePersistenceFromIntegration();
 	TestTimeAlignedAlgorithmIntegration();
 	TestLiveTelemetryAndGuidance();
+	TestRememberedDeviceRecording();
 
 	if (g_failures != 0)
 	{

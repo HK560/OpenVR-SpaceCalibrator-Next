@@ -376,6 +376,20 @@ namespace
 			"Identificando dispositivos...",
 			"Identificazione dispositivi..."
 		} },
+		// BtnRefreshDevices
+		{ {
+			"Refresh Devices",
+			"刷新设备列表",
+			"重新整理裝置",
+			"デバイス更新",
+			"장치 새로고침",
+			"Actualizar lista",
+			"Actualiser",
+			"Geräte aktualisieren",
+			"Обновить список",
+			"Atualizar lista",
+			"Aggiorna lista"
+		} },
 
 		// SampleSpeedCaption
 		{ {
@@ -1022,6 +1036,34 @@ namespace
 			"Сброс сохранённой калибровки и привязки непрерывного режима",
 			"Redefine o alinhamento espacial e o vínculo contínuo",
 			"Reimposta allineamento spaziale e associazione continua"
+		} },
+		// RememberLastDevicesTitle
+		{ {
+			"Remember Last Calibrated Devices",
+			"记忆上次校准的设备",
+			"記憶上次校準的裝置",
+			"前回の補正デバイスを記憶",
+			"최근 보정 장치 기억",
+			"Recordar últimos dispositivos",
+			"Mémoriser les derniers appareils",
+			"Letzte Geräte merken",
+			"Запоминать прошлые устройства",
+			"Lembrar últimos dispositivos",
+			"Ricorda ultimi dispositivi"
+		} },
+		// RememberLastDevicesHint
+		{ {
+			"Automatically select the last calibrated devices on startup and device list refresh (leave unselected if not found)",
+			"开启后，软件启动及刷新设备列表时自动选中上次校准的设备；未找到对应设备时保持不选",
+			"開啟後，軟體啟動及重新整理裝置列表時自動選取上次校準的裝置；未找到對應裝置時保持不選",
+			"起動時や更新時に前回補正したデバイスを自動選択します（見つからない場合は未選択）",
+			"시작 및 목록 새로고침 시 마지막으로 보정한 장치를 자동 선택합니다 (없으면 미선택)",
+			"Selecciona automáticamente los últimos dispositivos al iniciar o actualizar (vacío si no se encuentran)",
+			"Sélectionne automatiquement les derniers appareils au démarrage et à l'actualisation (vide si absents)",
+			"Wählt zuletzt kalibrierte Geräte beim Start und Aktualisieren automatisch aus (leer, falls nicht gefunden)",
+			"Автовыбор последних откалиброванных устройств при запуске и обновлении (пусто, если не найдены)",
+			"Seleciona automaticamente os últimos dispositivos ao iniciar ou atualizar (vazio se não encontrados)",
+			"Seleziona automaticamente gli ultimi dispositivi all'avvio e all'aggiornamento (vuoto se assenti)"
 		} },
 		// BtnClearCalibration
 		{ {

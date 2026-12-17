@@ -68,6 +68,11 @@ namespace
 		settings.targetDeviceSerial = "TGT-002";
 		settings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
 		settings.language = "ja";
+		settings.rememberLastDevices = false;
+		settings.lastReferenceTrackingSystem = "oculus";
+		settings.lastReferenceDeviceSerial = "LAST-REF-1";
+		settings.lastTargetTrackingSystem = "lighthouse";
+		settings.lastTargetDeviceSerial = "LAST-TGT-2";
 
 		std::stringstream stream;
 		std::string error;
@@ -94,6 +99,11 @@ namespace
 		Check(parsedSettings.targetDeviceSerial == "TGT-002", "parsed target serial");
 		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "parsed time-aligned algorithm setting");
 		Check(parsedSettings.language == "ja", "parsed language setting");
+		Check(!parsedSettings.rememberLastDevices, "parsed remember_last_devices false");
+		Check(parsedSettings.lastReferenceTrackingSystem == "oculus", "parsed last reference tracking system");
+		Check(parsedSettings.lastReferenceDeviceSerial == "LAST-REF-1", "parsed last reference serial");
+		Check(parsedSettings.lastTargetTrackingSystem == "lighthouse", "parsed last target tracking system");
+		Check(parsedSettings.lastTargetDeviceSerial == "LAST-TGT-2", "parsed last target serial");
 
 		// 旧格式只有 Euler 字段。
 		const std::string legacyJson =
@@ -108,6 +118,11 @@ namespace
 		Check(parsedProfile.calibrationSpeed == 1, "legacy speed parsed");
 		Check(!parsedSettings.continuousCalibration, "legacy settings default off");
 		Check(parsedSettings.language == "auto", "legacy settings default language auto");
+		Check(parsedSettings.rememberLastDevices, "legacy settings default remember_last_devices true");
+		Check(parsedSettings.lastReferenceTrackingSystem.empty() && parsedSettings.lastReferenceDeviceSerial.empty(),
+			"legacy settings default empty remembered reference");
+		Check(parsedSettings.lastTargetTrackingSystem.empty() && parsedSettings.lastTargetDeviceSerial.empty(),
+			"legacy settings default empty remembered target");
 
 		// 非法四元数回退到 Euler。
 		const std::string badQuaternionJson =
@@ -128,6 +143,11 @@ namespace
 		clearedSettings.targetDeviceSerial = "T";
 		clearedSettings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
 		clearedSettings.language = "zh-TW";
+		clearedSettings.rememberLastDevices = true;
+		clearedSettings.lastReferenceTrackingSystem = "oculus";
+		clearedSettings.lastReferenceDeviceSerial = "KEEP-REF";
+		clearedSettings.lastTargetTrackingSystem = "lighthouse";
+		clearedSettings.lastTargetDeviceSerial = "KEEP-TGT";
 		std::stringstream clearedStream;
 		Check(SerializeProfiles(cleared, clearedSettings, clearedStream, &error), "serialize cleared settings-only");
 		std::stringstream clearedInput(clearedStream.str());
@@ -136,6 +156,11 @@ namespace
 		Check(parsedSettings.referenceDeviceSerial == "R" && parsedSettings.targetDeviceSerial == "T", "settings-only keeps serials");
 		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "settings-only keeps selected algorithm");
 		Check(parsedSettings.language == "zh-TW", "settings-only keeps language preference");
+		Check(parsedSettings.rememberLastDevices, "settings-only keeps remember_last_devices");
+		Check(parsedSettings.lastReferenceTrackingSystem == "oculus" && parsedSettings.lastReferenceDeviceSerial == "KEEP-REF",
+			"settings-only keeps last remembered reference device");
+		Check(parsedSettings.lastTargetTrackingSystem == "lighthouse" && parsedSettings.lastTargetDeviceSerial == "KEEP-TGT",
+			"settings-only keeps last remembered target device");
 
 		// 非法 language 值回退 auto，欧洲语言可正确往返。
 		const std::string badLangJson =

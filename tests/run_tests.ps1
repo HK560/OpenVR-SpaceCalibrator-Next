@@ -93,4 +93,12 @@ if (Test-Path "SpaceCalibratorNext\CalibrationController.cpp") {
     Build-And-Run "calibration_integration_tests.exe" $integrationSources
 }
 
+if (Test-Path "SpaceCalibratorNext\DeviceSelection.cpp") {
+    $selectionSources = @(
+        "SpaceCalibratorNext\DeviceSelection.cpp",
+        "tests\device_selection_tests.cpp"
+    )
+    Build-And-Run "device_selection_tests.exe" $selectionSources
+}
+
 Write-Host "All tests passed."

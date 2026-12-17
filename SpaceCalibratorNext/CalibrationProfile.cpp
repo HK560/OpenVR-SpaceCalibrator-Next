@@ -239,6 +239,18 @@ namespace
 		std::string language;
 		if (GetString(object, "language", language))
 			settings.language = NormalizeLanguagePreference(language);
+		bool rememberLastDevices = settings.rememberLastDevices;
+		if (GetBool(object, "remember_last_devices", rememberLastDevices))
+			settings.rememberLastDevices = rememberLastDevices;
+		std::string value;
+		if (GetString(object, "last_reference_tracking_system", value))
+			settings.lastReferenceTrackingSystem = value;
+		if (GetString(object, "last_reference_device_serial", value))
+			settings.lastReferenceDeviceSerial = value;
+		if (GetString(object, "last_target_tracking_system", value))
+			settings.lastTargetTrackingSystem = value;
+		if (GetString(object, "last_target_device_serial", value))
+			settings.lastTargetDeviceSerial = value;
 		return true;
 	}
 }
@@ -313,6 +325,11 @@ bool SerializeProfiles(
 		SetString(settingsObject, "calibration_algorithm",
 			settings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned ? "time_aligned" : "original");
 		SetString(settingsObject, "language", NormalizeLanguagePreference(settings.language));
+		SetBool(settingsObject, "remember_last_devices", settings.rememberLastDevices);
+		SetString(settingsObject, "last_reference_tracking_system", settings.lastReferenceTrackingSystem);
+		SetString(settingsObject, "last_reference_device_serial", settings.lastReferenceDeviceSerial);
+		SetString(settingsObject, "last_target_tracking_system", settings.lastTargetTrackingSystem);
+		SetString(settingsObject, "last_target_device_serial", settings.lastTargetDeviceSerial);
 		picojson::value settingsValue;
 		settingsValue.set<picojson::object>(settingsObject);
 		entries.push_back(settingsValue);

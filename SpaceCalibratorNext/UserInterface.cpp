@@ -3,6 +3,7 @@
 #include "UIStyle.h"
 #include "Calibration.h"
 #include "Configuration.h"
+#include "DeviceSelection.h"
 #include "Localization.h"
 #include "../Version.h"
 
@@ -81,6 +82,35 @@ namespace
 
 	// 主页“持续校准”启动模式偏好（勾选后需点击“开始持续校准”才进入持续校准界面）
 	bool g_continuousModeSelected = false;
+
+	// 参考/目标空间与设备的自动/手动选中状态
+	SpaceSelectionState g_spaceSelectionState;
+
+	RememberedDevicesConfig MakeRememberedConfig()
+	{
+		RememberedDevicesConfig config;
+		config.rememberLastDevices = CalCtx.rememberLastDevices;
+		config.referenceTrackingSystem = CalCtx.lastReferenceTrackingSystem;
+		config.referenceDeviceSerial = CalCtx.lastReferenceDeviceSerial;
+		config.targetTrackingSystem = CalCtx.lastTargetTrackingSystem;
+		config.targetDeviceSerial = CalCtx.lastTargetDeviceSerial;
+		return config;
+	}
+
+	std::vector<SelectableDevice> ToSelectableDevices(const VRState &state)
+	{
+		std::vector<SelectableDevice> result;
+		result.reserve(state.devices.size());
+		for (size_t i = 0; i < state.devices.size(); ++i)
+		{
+			SelectableDevice item;
+			item.id = state.devices[i].id;
+			item.trackingSystem = state.devices[i].trackingSystem;
+			item.serial = state.devices[i].serial;
+			result.push_back(item);
+		}
+		return result;
+	}
 
 	bool IsModalPreviewPreset(PreviewPreset preset)
 	{
@@ -255,7 +285,13 @@ namespace
 	void ApplyPreviewPreset(PreviewPreset preset)
 	{
 		g_previewPreset = preset;
+		g_spaceSelectionState.Reset();
 		CalCtx.Clear();
+		CalCtx.rememberLastDevices = true;
+		CalCtx.lastReferenceTrackingSystem = "lighthouse";
+		CalCtx.lastReferenceDeviceSerial = "LHR-KNUCKLES-L01";
+		CalCtx.lastTargetTrackingSystem = "oculus";
+		CalCtx.lastTargetDeviceSerial = "WMHD-QUEST-L01";
 		CalCtx.referenceTrackingSystem = "lighthouse";
 		CalCtx.targetTrackingSystem = "oculus";
 		CalCtx.referenceID = 1;
@@ -762,28 +798,21 @@ namespace
 		if (state.trackingSystems.empty())
 			return;
 
+		ResolveTrackingSystemSelection(
+			state.trackingSystems,
+			MakeRememberedConfig(),
+			CalCtx.validProfile,
+			g_spaceSelectionState,
+			CalCtx.referenceTrackingSystem,
+			CalCtx.targetTrackingSystem);
+
 		int currentReferenceSystem = -1;
-		int firstRefNotTarget = -1;
 		std::vector<const char *> referenceSystems;
 		for (const auto &str : state.trackingSystems)
 		{
 			if (str == CalCtx.referenceTrackingSystem)
 				currentReferenceSystem = static_cast<int>(referenceSystems.size());
-			else if (firstRefNotTarget == -1 && str != CalCtx.targetTrackingSystem)
-				firstRefNotTarget = static_cast<int>(referenceSystems.size());
 			referenceSystems.push_back(str.c_str());
-		}
-
-		if (currentReferenceSystem == -1 && CalCtx.referenceTrackingSystem.empty())
-			currentReferenceSystem = firstRefNotTarget;
-		if (currentReferenceSystem == -1 && !referenceSystems.empty())
-			currentReferenceSystem = 0;
-
-		if (currentReferenceSystem >= 0 && currentReferenceSystem < static_cast<int>(referenceSystems.size()))
-		{
-			CalCtx.referenceTrackingSystem = referenceSystems[currentReferenceSystem];
-			if (CalCtx.referenceTrackingSystem == CalCtx.targetTrackingSystem)
-				CalCtx.targetTrackingSystem.clear();
 		}
 
 		std::vector<const char *> targetSystems;
@@ -797,11 +826,6 @@ namespace
 				targetSystems.push_back(str.c_str());
 			}
 		}
-
-		if (currentTargetSystem == -1 && !targetSystems.empty())
-			currentTargetSystem = 0;
-		if (currentTargetSystem >= 0 && currentTargetSystem < static_cast<int>(targetSystems.size()))
-			CalCtx.targetTrackingSystem = targetSystems[currentTargetSystem];
 
 		const float startX = ImGui::GetCursorPosX();
 
@@ -822,9 +846,16 @@ namespace
 				const bool isSelected = (i == currentReferenceSystem);
 				if (ImGui::Selectable(referenceSystems[i], isSelected))
 				{
-					CalCtx.referenceTrackingSystem = referenceSystems[i];
-					if (CalCtx.referenceTrackingSystem == CalCtx.targetTrackingSystem)
-						CalCtx.targetTrackingSystem.clear();
+					if (CalCtx.referenceTrackingSystem != referenceSystems[i])
+					{
+						CalCtx.referenceTrackingSystem = referenceSystems[i];
+						g_spaceSelectionState.manualReferenceSystem = true;
+						if (CalCtx.referenceTrackingSystem == CalCtx.targetTrackingSystem)
+						{
+							CalCtx.targetTrackingSystem.clear();
+							g_spaceSelectionState.manualTargetSystem = false;
+						}
+					}
 				}
 				if (isSelected)
 					ImGui::SetItemDefaultFocus();
@@ -833,7 +864,7 @@ namespace
 		}
 
 		ImGui::SameLine(startX + colWidth + gap);
-		const char *tgtPreview = !targetSystems.empty()
+		const char *tgtPreview = (currentTargetSystem >= 0 && currentTargetSystem < static_cast<int>(targetSystems.size()))
 			? targetSystems[currentTargetSystem]
 			: Tr(TextId::NoSecondTrackingSpace);
 		if (ImGui::BeginCombo("##TargetTrackingSystem", tgtPreview))
@@ -842,7 +873,13 @@ namespace
 			{
 				const bool isSelected = (i == currentTargetSystem);
 				if (ImGui::Selectable(targetSystems[i], isSelected))
-					CalCtx.targetTrackingSystem = targetSystems[i];
+				{
+					if (CalCtx.targetTrackingSystem != targetSystems[i])
+					{
+						CalCtx.targetTrackingSystem = targetSystems[i];
+						g_spaceSelectionState.manualTargetSystem = true;
+					}
+				}
 				if (isSelected)
 					ImGui::SetItemDefaultFocus();
 			}
@@ -854,8 +891,12 @@ namespace
 	bool BuildDeviceColumnList(
 		const char *childId,
 		const VRState &state,
-		int &selected,
+		const std::vector<SelectableDevice> &selectableDevices,
+		DeviceColumnSelectionState &columnState,
 		const std::string &system,
+		bool rememberLastDevices,
+		const std::string &rememberedSystem,
+		const std::string &rememberedSerial,
 		float width,
 		float height,
 		bool *outSelectedTrackingValid)
@@ -863,32 +904,13 @@ namespace
 		if (outSelectedTrackingValid)
 			*outSelectedTrackingValid = false;
 
-		if (selected != -1)
-		{
-			bool matched = false;
-			for (const auto &device : state.devices)
-			{
-				if (device.trackingSystem == system && selected == device.id)
-				{
-					matched = true;
-					break;
-				}
-			}
-			if (!matched)
-				selected = -1;
-		}
-
-		if (selected == -1)
-		{
-			for (const auto &device : state.devices)
-			{
-				if (device.trackingSystem == system && device.controllerRole == vr::TrackedControllerRole_LeftHand)
-				{
-					selected = device.id;
-					break;
-				}
-			}
-		}
+		SyncDeviceColumnSelection(
+			selectableDevices,
+			system,
+			rememberLastDevices,
+			rememberedSystem,
+			rememberedSerial,
+			columnState);
 
 		bool hasAny = false;
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
@@ -903,10 +925,7 @@ namespace
 				continue;
 
 			hasAny = true;
-			if (selected == -1)
-				selected = device.id;
-
-			if (selected == device.id && outSelectedTrackingValid)
+			if (columnState.selectedId == device.id && outSelectedTrackingValid)
 				*outSelectedTrackingValid = device.trackingValid;
 
 			char rowId[48];
@@ -916,11 +935,11 @@ namespace
 				DeviceIconForDevice(device),
 				device.model.c_str(),
 				device.serial.c_str(),
-				selected == device.id,
+				columnState.selectedId == device.id,
 				device.trackingValid,
 				rowWidth))
 			{
-				selected = device.id;
+				SelectDeviceManually(columnState, device.id, device.serial, system);
 				if (outSelectedTrackingValid)
 					*outSelectedTrackingValid = device.trackingValid;
 			}
@@ -957,6 +976,10 @@ namespace
 		ImGui::BeginGroup();
 		if (state.trackingSystems.empty())
 		{
+			ClearDeviceSelections(g_spaceSelectionState);
+			CalCtx.referenceID = static_cast<uint32_t>(-1);
+			CalCtx.targetID = static_cast<uint32_t>(-1);
+
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f, 24.0f));
 			ImGui::BeginChild("NoDevicesCard", ImVec2(leftWidth, totalHeight), false, ImGuiWindowFlags_AlwaysUseWindowPadding);
 			if (fonts.heading) ImGui::PushFont(fonts.heading);
@@ -984,28 +1007,32 @@ namespace
 			const float usedAbove = ImGui::GetCursorPosY() - topOrigin.y;
 			const float listHeight = (std::max)(160.0f, totalHeight - usedAbove - identifyHeight - style.ItemSpacing.y);
 
-			static int selectedRefDevice = -1;
-			static int selectedCalDevice = -1;
-			if (previewMode)
-			{
-				if (selectedRefDevice == -1) selectedRefDevice = static_cast<int>(CalCtx.referenceID);
-				if (selectedCalDevice == -1) selectedCalDevice = static_cast<int>(CalCtx.targetID);
-			}
+			const std::vector<SelectableDevice> selectableDevices = ToSelectableDevices(state);
 
 			bool refTrackingValid = false;
 			bool targetTrackingValid = false;
 			BuildDeviceColumnList(
-				"RefDeviceList", state, selectedRefDevice, CalCtx.referenceTrackingSystem,
+				"RefDeviceList", state, selectableDevices, g_spaceSelectionState.reference,
+				CalCtx.referenceTrackingSystem, CalCtx.rememberLastDevices,
+				CalCtx.lastReferenceTrackingSystem, CalCtx.lastReferenceDeviceSerial,
 				subColW, listHeight, &refTrackingValid);
-			CalCtx.referenceID = static_cast<uint32_t>(selectedRefDevice);
 
 			ImGui::SameLine(0.0f, subGap);
 			BuildDeviceColumnList(
-				"TargetDeviceList", state, selectedCalDevice, CalCtx.targetTrackingSystem,
+				"TargetDeviceList", state, selectableDevices, g_spaceSelectionState.target,
+				CalCtx.targetTrackingSystem, CalCtx.rememberLastDevices,
+				CalCtx.lastTargetTrackingSystem, CalCtx.lastTargetDeviceSerial,
 				subColW, listHeight, &targetTrackingValid);
-			CalCtx.targetID = static_cast<uint32_t>(selectedCalDevice);
 
-			const bool canIdentify = (selectedRefDevice != -1 || selectedCalDevice != -1);
+			CalCtx.referenceID = static_cast<uint32_t>(g_spaceSelectionState.reference.selectedId);
+			CalCtx.targetID = static_cast<uint32_t>(g_spaceSelectionState.target.selectedId);
+
+			const char *refreshLabel = Tr(TextId::BtnRefreshDevices);
+			const float refreshTextW = ImGui::CalcTextSize(refreshLabel).x;
+			const float refreshWidth = (std::min)(220.0f, (std::max)(150.0f, refreshTextW + 32.0f));
+			const float identifyWidth = (std::max)(120.0f, leftWidth - refreshWidth - subGap);
+
+			const bool canIdentify = (g_spaceSelectionState.reference.selectedId != -1 || g_spaceSelectionState.target.selectedId != -1);
 			const bool identifying = (g_identifyEndTime > now);
 			const char *identifyLabel = identifying ? Tr(TextId::IdentifyingButton) : Tr(TextId::IdentifyButton);
 			if (!canIdentify)
@@ -1013,13 +1040,35 @@ namespace
 				ImGui::PushStyleColor(ImGuiCol_Button, UIColors::ControlBg);
 				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, UIColors::ControlBg);
 				ImGui::PushStyleColor(ImGuiCol_Text, UIColors::TextDisabled);
-				ImGui::Button(identifyLabel, ImVec2(leftWidth, identifyHeight));
+				ImGui::Button(identifyLabel, ImVec2(identifyWidth, identifyHeight));
 				ImGui::PopStyleColor(3);
 			}
-			else if (ImGui::Button(identifyLabel, ImVec2(leftWidth, identifyHeight)))
+			else if (ImGui::Button(identifyLabel, ImVec2(identifyWidth, identifyHeight)))
 			{
 				g_identifyEndTime = now + 0.45;
 				g_lastHapticPulseTime = -1.0;
+			}
+
+			ImGui::SameLine(0.0f, subGap);
+			if (ImGui::Button(refreshLabel, ImVec2(refreshWidth, identifyHeight)))
+			{
+				VRState refreshedState = state;
+				if (!previewMode)
+				{
+					RefreshTrackedDevices();
+					refreshedState = LoadLiveVRState();
+				}
+				const std::vector<SelectableDevice> refreshedSelectable = ToSelectableDevices(refreshedState);
+				RefreshDeviceSelections(
+					refreshedState.trackingSystems,
+					refreshedSelectable,
+					MakeRememberedConfig(),
+					CalCtx.validProfile,
+					g_spaceSelectionState,
+					CalCtx.referenceTrackingSystem,
+					CalCtx.targetTrackingSystem);
+				CalCtx.referenceID = static_cast<uint32_t>(g_spaceSelectionState.reference.selectedId);
+				CalCtx.targetID = static_cast<uint32_t>(g_spaceSelectionState.target.selectedId);
 			}
 		}
 		ImGui::EndGroup();
@@ -1326,7 +1375,7 @@ namespace
 		ImGui::SetCursorPos(ImVec2(topOrigin.x + colWidth + colGap, topOrigin.y));
 		ImGui::BeginGroup();
 
-		const float upperH = std::floor(totalHeight * 0.54f);
+		const float upperH = std::floor(totalHeight * 0.48f);
 		const float lowerH = (std::max)(120.0f, totalHeight - upperH - style.ItemSpacing.y);
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
@@ -1392,7 +1441,43 @@ namespace
 		ImGui::Text("%s", Tr(TextId::MaintenanceTitle));
 		if (fonts.heading) ImGui::PopFont();
 		DrawSectionCaption(Tr(TextId::MaintenanceSubtitle));
-		ImGui::Dummy(ImVec2(0.0f, 14.0f));
+		ImGui::Dummy(ImVec2(0.0f, 12.0f));
+
+		const float rememberSwitchY = ImGui::GetCursorPosY();
+		ImFont *regularFont = fonts.regular ? fonts.regular : ImGui::GetFont();
+		const float rememberLabelMaxW = (std::max)(100.0f, maintInnerW - 56.0f);
+		DrawTruncatedText(
+			ImGui::GetWindowDrawList(),
+			regularFont,
+			regularFont->FontSize,
+			ImGui::GetCursorScreenPos(),
+			ImGui::GetColorU32(UIColors::TextPrimary),
+			Tr(TextId::RememberLastDevicesTitle),
+			rememberLabelMaxW);
+		ImGui::Dummy(ImVec2(rememberLabelMaxW, regularFont->FontSize));
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 46.0f);
+		ImGui::SetCursorPosY(rememberSwitchY + 2.0f);
+		if (DrawToggleSwitch("##RememberLastDevices", &CalCtx.rememberLastDevices))
+		{
+			if (!previewMode)
+				SaveProfile(CalCtx);
+		}
+
+		if (fonts.small) ImGui::PushFont(fonts.small);
+		ImGui::PushStyleColor(ImGuiCol_Text, UIColors::TextSecondary);
+		ImGui::TextWrapped("%s", Tr(TextId::RememberLastDevicesHint));
+		ImGui::PopStyleColor();
+		if (fonts.small) ImGui::PopFont();
+
+		ImGui::Dummy(ImVec2(0.0f, 8.0f));
+		const ImVec2 maintDivStart = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddLine(
+			maintDivStart,
+			ImVec2(maintDivStart.x + maintInnerW, maintDivStart.y),
+			ImGui::GetColorU32(UIColors::Divider),
+			1.0f);
+		ImGui::Dummy(ImVec2(0.0f, 12.0f));
 
 		if (g_clearConfirmDeadline > 0.0 && now > g_clearConfirmDeadline)
 			g_clearConfirmDeadline = -1.0;
@@ -1416,6 +1501,7 @@ namespace
 				g_clearConfirmDeadline = -1.0;
 				g_hasEditBackup = false;
 				g_continuousModeSelected = false;
+				g_spaceSelectionState.Reset();
 				CalCtx.Clear();
 				if (!previewMode)
 					SaveProfile(CalCtx);

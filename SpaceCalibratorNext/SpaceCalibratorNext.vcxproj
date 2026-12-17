@@ -96,6 +96,7 @@
     <ClInclude Include="TemporalAlignment.h" />
     <ClInclude Include="Configuration.h" />
     <ClInclude Include="ContinuousCalibration.h" />
+    <ClInclude Include="DeviceSelection.h" />
     <ClInclude Include="EmbeddedFiles.h" />
     <ClInclude Include="IPCClient.h" />
     <ClInclude Include="Localization.h" />
@@ -141,6 +142,9 @@
     </ClCompile>
     <ClCompile Include="Configuration.cpp" />
     <ClCompile Include="ContinuousCalibration.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="DeviceSelection.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="EmbeddedFiles.cpp">

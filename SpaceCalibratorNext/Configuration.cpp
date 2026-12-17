@@ -46,6 +46,11 @@ namespace
 		settings.targetDeviceSerial = ctx.continuousTargetSerial;
 		settings.calibrationAlgorithm = ctx.calibrationAlgorithm;
 		settings.language = NormalizeLanguagePreference(ctx.languagePreference);
+		settings.rememberLastDevices = ctx.rememberLastDevices;
+		settings.lastReferenceTrackingSystem = ctx.lastReferenceTrackingSystem;
+		settings.lastReferenceDeviceSerial = ctx.lastReferenceDeviceSerial;
+		settings.lastTargetTrackingSystem = ctx.lastTargetTrackingSystem;
+		settings.lastTargetDeviceSerial = ctx.lastTargetDeviceSerial;
 		return settings;
 	}
 
@@ -56,6 +61,11 @@ namespace
 		ctx.continuousTargetSerial = settings.targetDeviceSerial;
 		ctx.calibrationAlgorithm = settings.calibrationAlgorithm;
 		ctx.languagePreference = NormalizeLanguagePreference(settings.language);
+		ctx.rememberLastDevices = settings.rememberLastDevices;
+		ctx.lastReferenceTrackingSystem = settings.lastReferenceTrackingSystem;
+		ctx.lastReferenceDeviceSerial = settings.lastReferenceDeviceSerial;
+		ctx.lastTargetTrackingSystem = settings.lastTargetTrackingSystem;
+		ctx.lastTargetDeviceSerial = settings.lastTargetDeviceSerial;
 		SetLanguagePreference(ctx.languagePreference);
 	}
 

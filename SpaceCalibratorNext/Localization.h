@@ -52,6 +52,7 @@ enum class TextId
 	NoTrackedDevicesDesc,
 	IdentifyButton,
 	IdentifyingButton,
+	BtnRefreshDevices,
 
 	// 校准配置与主按钮
 	SampleSpeedCaption,
@@ -104,6 +105,8 @@ enum class TextId
 	NoSavedChaperone,
 	MaintenanceTitle,
 	MaintenanceSubtitle,
+	RememberLastDevicesTitle,
+	RememberLastDevicesHint,
 	BtnClearCalibration,
 	BtnConfirmClear,
 

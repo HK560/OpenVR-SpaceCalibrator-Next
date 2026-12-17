@@ -31,6 +31,7 @@ struct CalibrationContext : CalibrationRuntimeState
 extern CalibrationContext CalCtx;
 
 void InitCalibrator();
+void RefreshTrackedDevices();
 void CalibrationTick(double time);
 void StartCalibration();
 void CancelCalibration();

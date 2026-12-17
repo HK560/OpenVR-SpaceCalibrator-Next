@@ -17,6 +17,35 @@ namespace
 	const double kMotionSmoothingTauSeconds = 0.12;
 	const double kCoverageEvalIntervalSeconds = 0.15;
 
+	void ClearPendingCalibrationDevices(CalibrationRuntimeState &ctx)
+	{
+		ctx.pendingCalibrationReferenceSystem.clear();
+		ctx.pendingCalibrationReferenceSerial.clear();
+		ctx.pendingCalibrationTargetSystem.clear();
+		ctx.pendingCalibrationTargetSerial.clear();
+	}
+
+	void RecordLastCalibratedDevices(
+		CalibrationRuntimeState &ctx,
+		const std::string &referenceSystem,
+		const std::string &referenceSerial,
+		const std::string &targetSystem,
+		const std::string &targetSerial)
+	{
+		if (!ctx.rememberLastDevices)
+			return;
+		if (!referenceSystem.empty() && !referenceSerial.empty())
+		{
+			ctx.lastReferenceTrackingSystem = referenceSystem;
+			ctx.lastReferenceDeviceSerial = referenceSerial;
+		}
+		if (!targetSystem.empty() && !targetSerial.empty())
+		{
+			ctx.lastTargetTrackingSystem = targetSystem;
+			ctx.lastTargetDeviceSerial = targetSerial;
+		}
+	}
+
 	RuntimeTransformCommand MakeResetCommand(uint32_t id)
 	{
 		RuntimeTransformCommand command;
@@ -545,6 +574,7 @@ void SetCalibrationRotation(CalibrationRuntimeState &ctx, const Eigen::Quaternio
 void StartCalibrationCommand(CalibrationRuntimeState &ctx)
 {
 	SuspendContinuous(ctx, true);
+	ClearPendingCalibrationDevices(ctx);
 	ctx.state = CalibrationState::Begin;
 	ctx.wantedUpdateInterval = kCollectionSampleIntervalSeconds;
 	ctx.messages.clear();
@@ -569,6 +599,7 @@ void CancelCalibrationCommand(CalibrationRuntimeState &ctx)
 		return;
 
 	SuspendContinuous(ctx, false);
+	ClearPendingCalibrationDevices(ctx);
 	ctx.session.Abort();
 	ctx.state = CalibrationState::None;
 	ctx.wantedUpdateInterval = 1.0;
@@ -592,6 +623,12 @@ void StartContinuousCalibrationCommand(
 	ctx.continuousCalibration = true;
 	ctx.continuousReferenceSerial = referenceSerial;
 	ctx.continuousTargetSerial = targetSerial;
+	RecordLastCalibratedDevices(
+		ctx,
+		ctx.referenceTrackingSystem,
+		referenceSerial,
+		ctx.targetTrackingSystem,
+		targetSerial);
 	ctx.continuousInitialized = false;
 	ctx.continuousActive = false;
 	ctx.continuousStatusMessage = Tr(TextId::ContStatusWaiting);
@@ -687,6 +724,7 @@ CalibrationTickActions ProcessCalibrationTick(
 
 		if (!ok)
 		{
+			ClearPendingCalibrationDevices(ctx);
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
 			ctx.liveTelemetry.active = false;
@@ -704,6 +742,10 @@ CalibrationTickActions ProcessCalibrationTick(
 
 		ctx.referenceTrackingSystem = referenceDevice->trackingSystem;
 		ctx.targetTrackingSystem = targetDevice->trackingSystem;
+		ctx.pendingCalibrationReferenceSystem = referenceDevice->trackingSystem;
+		ctx.pendingCalibrationReferenceSerial = referenceDevice->serial;
+		ctx.pendingCalibrationTargetSystem = targetDevice->trackingSystem;
+		ctx.pendingCalibrationTargetSerial = targetDevice->serial;
 
 		// 采集期间把目标设备驱动偏移复位到 identity/scale=1；手动 scale 仍在上下文中，
 		// 离线求解方程按已知 scale 计算，完成后应用完整 transform。
@@ -799,6 +841,7 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.liveTelemetry.guidanceDetail = update.failure == CalibrationSessionFailure::TrackingLost
 				? Tr(TextId::GuidanceTrackingLostTimeoutDetail)
 				: Tr(TextId::GuidanceTimeoutDetail);
+			ClearPendingCalibrationDevices(ctx);
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
 			actions.applyProfile = true;
@@ -854,6 +897,14 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.continuousReferenceSerial.clear();
 			ctx.continuousTargetSerial.clear();
 			ctx.continuousStatusMessage.clear();
+
+			RecordLastCalibratedDevices(
+				ctx,
+				ctx.pendingCalibrationReferenceSystem,
+				ctx.pendingCalibrationReferenceSerial,
+				ctx.pendingCalibrationTargetSystem,
+				ctx.pendingCalibrationTargetSerial);
+			ClearPendingCalibrationDevices(ctx);
 
 			ctx.Log("\n");
 			ctx.Log(TrFormat(

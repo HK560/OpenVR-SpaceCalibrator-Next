@@ -225,6 +225,17 @@ struct CalibrationRuntimeState
 	Speed calibrationSpeed = FAST;
 	CalibrationAlgorithm calibrationAlgorithm = CalibrationAlgorithm::Original;
 	std::string languagePreference = "auto";
+	bool rememberLastDevices = true;
+	std::string lastReferenceTrackingSystem;
+	std::string lastReferenceDeviceSerial;
+	std::string lastTargetTrackingSystem;
+	std::string lastTargetDeviceSerial;
+
+	// 本次校准进行中暂存的参与设备（仅运行态，求解成功时提交为上次校准设备）
+	std::string pendingCalibrationReferenceSystem;
+	std::string pendingCalibrationReferenceSerial;
+	std::string pendingCalibrationTargetSystem;
+	std::string pendingCalibrationTargetSerial;
 
 	CalibrationSession session;
 	ContinuousCalibration continuous;
@@ -271,6 +282,10 @@ struct CalibrationRuntimeState
 		continuousCalibration = false;
 		continuousReferenceSerial.clear();
 		continuousTargetSerial.clear();
+		pendingCalibrationReferenceSystem.clear();
+		pendingCalibrationReferenceSerial.clear();
+		pendingCalibrationTargetSystem.clear();
+		pendingCalibrationTargetSerial.clear();
 
 		session.Abort();
 		continuous.SetEnabled(false);

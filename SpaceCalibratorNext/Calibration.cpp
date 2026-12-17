@@ -150,6 +150,12 @@ namespace
 
 static_assert(vr::k_unTrackedDeviceIndex_Hmd == 0, "HMD index expected to be 0");
 
+void RefreshTrackedDevices()
+{
+	// 失效 OpenVR 设备属性缓存，确保手动刷新后能立即读取最新设备状态。
+	g_devicePropertyCacheTime = -1.0;
+}
+
 void StartCalibration()
 {
 	StartCalibrationCommand(CalCtx);

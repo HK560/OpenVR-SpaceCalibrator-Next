@@ -38,6 +38,11 @@ struct CalibrationProfileSettings
 	std::string targetDeviceSerial;
 	CalibrationAlgorithm calibrationAlgorithm = CalibrationAlgorithm::Original;
 	std::string language = "auto";
+	bool rememberLastDevices = true;
+	std::string lastReferenceTrackingSystem;
+	std::string lastReferenceDeviceSerial;
+	std::string lastTargetTrackingSystem;
+	std::string lastTargetDeviceSerial;
 };
 
 // 序列化根数组：有效 profile 时输出 [profile, settings]；清除校准后输出 [settings]。
