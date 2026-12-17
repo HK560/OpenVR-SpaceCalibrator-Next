@@ -78,6 +78,73 @@ struct CalibrationLiveTelemetry
 	} internal;
 };
 
+// 持续校准运行态监控遥测与实时日志
+struct ContinuousLiveTelemetry
+{
+	struct LogEntry
+	{
+		enum Level
+		{
+			Info,
+			Success,
+			Warning,
+			Error
+		};
+
+		Level level = Info;
+		std::string text;
+	};
+
+	bool active = false;
+	bool paused = false;
+	bool referenceTracking = false;
+	bool targetTracking = false;
+	ContinuousSolveStatus lastSolveStatus = ContinuousSolveStatus::NotReady;
+
+	int windowSamples = 0;
+	int minSamples = 24;
+	int maxWindowSamples = 300;
+	int solveCount = 0;
+	int updateCount = 0;
+	int rejectCount = 0;
+	int persistCount = 0;
+
+	double lastDeltaRotDeg = 0.0;
+	double lastDeltaPosMm = 0.0;
+	double lastRotRmsDeg = 0.0;
+	double lastPosRmsMm = 0.0;
+	int lastInliers = 0;
+	int lastInputSamples = 0;
+
+	double startTime = -1.0;
+	double uptimeSeconds = 0.0;
+	double lastUpdateTime = -1.0;
+	double lastUpdateElapsedSeconds = -1.0;
+
+	std::string lastLoggedPauseMessage;
+	ContinuousSolveStatus lastLoggedSolveStatus = ContinuousSolveStatus::NotReady;
+
+	std::vector<LogEntry> logs;
+	uint64_t logRevision = 0;
+
+	void AppendLog(double elapsedSeconds, LogEntry::Level level, const std::string &message)
+	{
+		const int totalSec = elapsedSeconds > 0.0 ? static_cast<int>(elapsedSeconds) : 0;
+		const int mins = totalSec / 60;
+		const int secs = totalSec % 60;
+		char prefix[32];
+		snprintf(prefix, sizeof(prefix), "[%02d:%02d] ", mins, secs);
+
+		LogEntry entry;
+		entry.level = level;
+		entry.text = std::string(prefix) + message;
+		if (logs.size() >= 200)
+			logs.erase(logs.begin());
+		logs.push_back(entry);
+		++logRevision;
+	}
+};
+
 // 与具体 OpenVR/IPC 解耦的设备快照，供纯控制器与模拟测试环境使用。
 struct RuntimeDevice
 {
@@ -162,6 +229,7 @@ struct CalibrationRuntimeState
 	ContinuousCalibration continuous;
 	bool continuousActive = false;
 	bool continuousInitialized = false;
+	ContinuousLiveTelemetry continuousTelemetry;
 
 	bool hasQualityReport = false;
 	bool lastCalibrationSucceeded = false;
@@ -218,6 +286,7 @@ struct CalibrationRuntimeState
 		collectionSettleTime = 0.0;
 		wantedUpdateInterval = 1.0;
 		liveTelemetry = CalibrationLiveTelemetry();
+		continuousTelemetry = ContinuousLiveTelemetry();
 	}
 
 	size_t SampleCount() const
@@ -256,6 +325,11 @@ struct CalibrationRuntimeState
 void SetCalibrationRotation(CalibrationRuntimeState &ctx, const Eigen::Quaterniond &rotation);
 void StartCalibrationCommand(CalibrationRuntimeState &ctx);
 void CancelCalibrationCommand(CalibrationRuntimeState &ctx);
+void StartContinuousCalibrationCommand(
+	CalibrationRuntimeState &ctx,
+	const std::string &referenceSerial,
+	const std::string &targetSerial);
+void StopContinuousCalibrationCommand(CalibrationRuntimeState &ctx);
 std::string FailureReasonText(CalibrationFailure failure);
 
 // 纯状态机/采样/求解/连续校准/批量 transform 指令生成；不访问 OpenVR 或 IPC。

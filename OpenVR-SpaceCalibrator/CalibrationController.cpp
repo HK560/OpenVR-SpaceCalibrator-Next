@@ -79,6 +79,7 @@ namespace
 		ctx.continuous.ClearWindow();
 		ctx.continuousActive = false;
 		ctx.continuousInitialized = false;
+		ctx.continuousTelemetry.active = false;
 		if (clearStatus)
 			ctx.continuousStatusMessage.clear();
 	}
@@ -111,6 +112,20 @@ namespace
 		{
 			if (ctx.continuousActive || ctx.continuousInitialized)
 				SuspendContinuous(ctx, false);
+			ctx.continuousTelemetry.active = false;
+			if (ctx.continuousCalibration && ctx.validProfile && !ctx.enabled)
+			{
+				ctx.continuousTelemetry.paused = true;
+				ctx.continuousStatusMessage = "连续校准已暂停：参考头显未连接";
+				if (ctx.continuousTelemetry.lastLoggedPauseMessage != ctx.continuousStatusMessage)
+				{
+					ctx.continuousTelemetry.lastLoggedPauseMessage = ctx.continuousStatusMessage;
+					ctx.continuousTelemetry.AppendLog(
+						ctx.continuousTelemetry.uptimeSeconds,
+						ContinuousLiveTelemetry::LogEntry::Warning,
+						ctx.continuousStatusMessage);
+				}
+			}
 			return;
 		}
 
@@ -118,6 +133,15 @@ namespace
 		{
 			SuspendContinuous(ctx, false);
 			ctx.continuousStatusMessage = "连续校准已暂停：缺少绑定设备序列号";
+			ctx.continuousTelemetry.paused = true;
+			if (ctx.continuousTelemetry.lastLoggedPauseMessage != ctx.continuousStatusMessage)
+			{
+				ctx.continuousTelemetry.lastLoggedPauseMessage = ctx.continuousStatusMessage;
+				ctx.continuousTelemetry.AppendLog(
+					ctx.continuousTelemetry.uptimeSeconds,
+					ContinuousLiveTelemetry::LogEntry::Error,
+					ctx.continuousStatusMessage);
+			}
 			return;
 		}
 
@@ -129,6 +153,17 @@ namespace
 		{
 			SuspendContinuous(ctx, false);
 			ctx.continuousStatusMessage = "连续校准已暂停：未找到绑定的设备";
+			ctx.continuousTelemetry.paused = true;
+			ctx.continuousTelemetry.referenceTracking = (referenceId != kInvalidDeviceId);
+			ctx.continuousTelemetry.targetTracking = (targetId != kInvalidDeviceId);
+			if (ctx.continuousTelemetry.lastLoggedPauseMessage != ctx.continuousStatusMessage)
+			{
+				ctx.continuousTelemetry.lastLoggedPauseMessage = ctx.continuousStatusMessage;
+				ctx.continuousTelemetry.AppendLog(
+					ctx.continuousTelemetry.uptimeSeconds,
+					ContinuousLiveTelemetry::LogEntry::Warning,
+					ctx.continuousStatusMessage);
+			}
 			return;
 		}
 
@@ -143,6 +178,19 @@ namespace
 			ctx.continuousInitialized = true;
 			ctx.continuousActive = true;
 			ctx.continuousStatusMessage = "连续校准：运行中";
+
+			ContinuousLiveTelemetry &ct = ctx.continuousTelemetry;
+			if (ct.startTime < 0.0)
+				ct.startTime = time;
+			ct.active = true;
+			ct.paused = false;
+			ct.minSamples = static_cast<int>(ctx.continuous.MinSamples());
+			ct.maxWindowSamples = static_cast<int>(ctx.continuous.MaxWindowSamples());
+			ct.lastLoggedPauseMessage.clear();
+			ct.AppendLog(
+				ct.uptimeSeconds,
+				ContinuousLiveTelemetry::LogEntry::Info,
+				"持续校准已启动，开始采集滑动窗口样本");
 		}
 
 		if (!ctx.continuousActive)
@@ -157,9 +205,35 @@ namespace
 		const CalibrationPose targetPose = targetValid ? targetDevice->pose : CalibrationPose();
 
 		ctx.continuous.OnPose(time, referenceValid, targetValid, referencePose, targetPose);
+
+		ContinuousLiveTelemetry &ct = ctx.continuousTelemetry;
+		ct.active = true;
+		ct.paused = false;
+		ct.referenceTracking = referenceValid;
+		ct.targetTracking = targetValid;
+		ct.windowSamples = static_cast<int>(ctx.continuous.RetainedCount());
+		ct.minSamples = static_cast<int>(ctx.continuous.MinSamples());
+		ct.maxWindowSamples = static_cast<int>(ctx.continuous.MaxWindowSamples());
+		ct.uptimeSeconds = (ct.startTime >= 0.0) ? std::max(0.0, time - ct.startTime) : 0.0;
+		if (ct.lastUpdateTime >= 0.0)
+			ct.lastUpdateElapsedSeconds = std::max(0.0, time - ct.lastUpdateTime);
+
 		if (ctx.continuous.ShouldSolve(time))
 		{
 			const ContinuousSolveOutcome outcome = ctx.continuous.Solve(time);
+			++ct.solveCount;
+			ct.lastSolveStatus = outcome.status;
+			ct.lastDeltaRotDeg = outcome.deltaRotationDeg;
+			ct.lastDeltaPosMm = outcome.deltaTranslationMm;
+			if (outcome.incrementalResult.quality.inputCount > 0)
+			{
+				ct.lastRotRmsDeg = outcome.incrementalResult.quality.rotationRmsDeg;
+				ct.lastPosRmsMm = outcome.incrementalResult.quality.positionRmsMm;
+				ct.lastInliers = outcome.incrementalResult.quality.inlierCount;
+				ct.lastInputSamples = outcome.incrementalResult.quality.inputCount;
+			}
+
+			char logBuf[256];
 			switch (outcome.status)
 			{
 			case ContinuousSolveStatus::Updated:
@@ -170,16 +244,47 @@ namespace
 				actions.transformCommands = BuildProfileCommands(ctx, snapshot);
 				ctx.timeLastScan = time;
 				ctx.continuousStatusMessage = "连续校准：已平滑更新";
+				++ct.updateCount;
+				ct.lastUpdateTime = time;
+				ct.lastUpdateElapsedSeconds = 0.0;
+				ct.lastLoggedSolveStatus = ContinuousSolveStatus::Updated;
+				snprintf(
+					logBuf, sizeof(logBuf),
+					"平滑更新：Δ旋转 %.3f°，Δ位移 %.2f mm（残差 %.3f° / %.2f mm，内点 %d/%d）",
+					outcome.deltaRotationDeg,
+					outcome.deltaTranslationMm,
+					ct.lastRotRmsDeg,
+					ct.lastPosRmsMm,
+					ct.lastInliers,
+					ct.lastInputSamples);
+				ct.AppendLog(ct.uptimeSeconds, ContinuousLiveTelemetry::LogEntry::Success, logBuf);
 				break;
 			}
 			case ContinuousSolveStatus::RejectedLargeIncrement:
 				ctx.continuousStatusMessage = "连续校准：检测到突变，已拒绝更新";
+				++ct.rejectCount;
+				ct.lastLoggedSolveStatus = ContinuousSolveStatus::RejectedLargeIncrement;
+				snprintf(
+					logBuf, sizeof(logBuf),
+					"检测到较大跳变（Δ旋转 %.2f°，Δ位移 %.1f mm），已拒绝本次更新",
+					outcome.deltaRotationDeg,
+					outcome.deltaTranslationMm);
+				ct.AppendLog(ct.uptimeSeconds, ContinuousLiveTelemetry::LogEntry::Warning, logBuf);
 				break;
 			case ContinuousSolveStatus::Invalid:
 				ctx.continuousStatusMessage = "连续校准：样本质量不足，已保持当前校准";
+				if (ct.lastLoggedSolveStatus != ContinuousSolveStatus::Invalid)
+				{
+					ct.lastLoggedSolveStatus = ContinuousSolveStatus::Invalid;
+					ct.AppendLog(
+						ct.uptimeSeconds,
+						ContinuousLiveTelemetry::LogEntry::Warning,
+						"滑窗样本方向覆盖或质量不足，保持当前校准");
+				}
 				break;
 			case ContinuousSolveStatus::NoChange:
 				ctx.continuousStatusMessage = "连续校准：运行中";
+				ct.lastLoggedSolveStatus = ContinuousSolveStatus::NoChange;
 				break;
 			case ContinuousSolveStatus::NotReady:
 			default:
@@ -192,6 +297,11 @@ namespace
 		{
 			actions.saveProfile = true;
 			ctx.continuous.MarkPersisted(time);
+			++ct.persistCount;
+			ct.AppendLog(
+				ct.uptimeSeconds,
+				ContinuousLiveTelemetry::LogEntry::Info,
+				"已自动保存平滑修正后的空间配置");
 		}
 	}
 
@@ -466,6 +576,39 @@ void CancelCalibrationCommand(CalibrationRuntimeState &ctx)
 	ctx.liveTelemetry.guidanceTitle = "校准已取消";
 	ctx.liveTelemetry.guidanceDetail = "已恢复原有校准配置";
 	ctx.Log("\n已取消校准\n");
+}
+
+void StartContinuousCalibrationCommand(
+	CalibrationRuntimeState &ctx,
+	const std::string &referenceSerial,
+	const std::string &targetSerial)
+{
+	if (!ctx.validProfile)
+		return;
+
+	ctx.state = CalibrationState::None;
+	ctx.continuousCalibration = true;
+	ctx.continuousReferenceSerial = referenceSerial;
+	ctx.continuousTargetSerial = targetSerial;
+	ctx.continuousInitialized = false;
+	ctx.continuousActive = false;
+	ctx.continuousStatusMessage = "连续校准：等待运行";
+	ctx.continuousTelemetry = ContinuousLiveTelemetry();
+	ctx.continuousTelemetry.minSamples = static_cast<int>(ctx.continuous.MinSamples());
+	ctx.continuousTelemetry.maxWindowSamples = static_cast<int>(ctx.continuous.MaxWindowSamples());
+	ctx.continuousTelemetry.AppendLog(
+		0.0,
+		ContinuousLiveTelemetry::LogEntry::Info,
+		"已进入持续校准模式，等待设备连接与采集...");
+	ctx.wantedUpdateInterval = kContinuousTickIntervalSeconds;
+}
+
+void StopContinuousCalibrationCommand(CalibrationRuntimeState &ctx)
+{
+	SuspendContinuous(ctx, true);
+	ctx.continuousCalibration = false;
+	ctx.continuousTelemetry = ContinuousLiveTelemetry();
+	ctx.wantedUpdateInterval = 1.0;
 }
 
 CalibrationTickActions ProcessCalibrationTick(

@@ -36,6 +36,8 @@ struct ContinuousSolveOutcome
 	CalibrationSolveResult incrementalResult;
 	bool updated = false;
 	bool shouldPersist = false;
+	double deltaRotationDeg = 0.0;
+	double deltaTranslationMm = 0.0;
 	Eigen::Quaterniond rotation = Eigen::Quaterniond::Identity();
 	Eigen::Vector3d translation = Eigen::Vector3d::Zero();
 };
@@ -65,6 +67,8 @@ public:
 
 	bool ShouldSolve(double now) const;
 	size_t RetainedCount() const { return samples.size(); }
+	size_t MinSamples() const { return config.minSamples; }
+	size_t MaxWindowSamples() const { return config.maxWindowSamples; }
 	ContinuousSolveOutcome Solve(double now, const CalibrationOptions &options = CalibrationOptions());
 
 	Eigen::Quaterniond CurrentRotation() const { return currentRotation; }

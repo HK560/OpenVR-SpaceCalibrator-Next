@@ -131,6 +131,8 @@ ContinuousSolveOutcome ContinuousCalibration::Solve(double now, const Calibratio
 	const Eigen::Vector3d centroidDisplacement =
 		(rotation * targetCentroid + incremental.translation) - targetCentroid;
 	const double translationMagnitude = centroidDisplacement.norm();
+	outcome.deltaRotationDeg = rotationAngle * (180.0 / 3.14159265358979323846);
+	outcome.deltaTranslationMm = translationMagnitude * 1000.0;
 	if (rotationAngle > config.maxIncrementRotationRad ||
 		translationMagnitude > config.maxIncrementTranslationMeters)
 	{
