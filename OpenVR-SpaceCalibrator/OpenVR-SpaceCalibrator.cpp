@@ -1,7 +1,7 @@
 ﻿#include "stdafx.h"
 #include "Calibration.h"
 #include "Configuration.h"
-#include "EmbeddedFiles.h"
+#include "UIStyle.h"
 #include "UserInterface.h"
 
 #include <imgui/imgui.h>
@@ -11,6 +11,9 @@
 #include <GLFW/glfw3.h>
 #include <openvr.h>
 #include <direct.h>
+#include <shellapi.h>
+#include <fstream>
+#include <vector>
 
 #pragma comment(linker,"\"/manifestdependency:type='win32' \
 name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
@@ -80,29 +83,13 @@ static const char *FindCJKFontPath(char *buffer, size_t bufferSize)
 	return nullptr;
 }
 
-// 构建界面字体图集所需的字形范围：在常用简体中文字集基础上补充界面文案中用到的全部汉字，
-// 避免“编辑”“闪烁”等不在常用字表中的字符显示为“?”。新增中文界面文案时需同步更新此字符列表。
-static const ImWchar *GetUIGlyphRanges(ImFontAtlas *fonts)
-{
-	static ImVector<ImWchar> ranges;
-	static bool built = false;
-	if (!built)
-	{
-		ImFontAtlas::GlyphRangesBuilder builder;
-		builder.AddRanges(fonts->GetGlyphRangesChineseSimplifiedCommon());
-		builder.AddText("一上下不与丢中为久乎也于仍仰件任会估位低体何作使例保俯值偏做停先免入关内准几出列别到制前剔加动匀化区原参反取变可号同后向否启器固在增备复多大失头始姿字存完定对将少尚属差已常平并序应度延开异式当径待快态性恢想慢成或户房所手找把抗拉拒持指按振接提放效数整文新方旋无旧时是显暂更有期未本机条来板极查标校样检模次欧止正死残比求法测清源滑滚滞漂灯点烁热独现理用画界白的盖目直知确示禁离移程稳空突立等算粘精系线绑绝统继续缓编缩缺置翻考者能自致航若行被覆角解计认设识试请读调败质贴超足跑路踪转辑边过运近进连迟追选速避配采重量长闪闭间降除集需静面预驱默鼠齐");
-		builder.BuildRanges(&ranges);
-		built = true;
-	}
-	return ranges.Data;
-}
-
-void CreateGLFWWindow()
+void CreateGLFWWindow(bool startMinimized = true, bool visible = true)
 {
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 	glfwWindowHint(GLFW_RESIZABLE, false);
+	glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
 
 #ifdef DEBUG_LOGS
 	glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
@@ -119,7 +106,8 @@ void CreateGLFWWindow()
 	glfwSwapInterval(1);
 	gl3wInit();
 
-	glfwIconifyWindow(glfwWindow);
+	if (startMinimized && visible)
+		glfwIconifyWindow(glfwWindow);
 
 #ifdef DEBUG_LOGS
 	glDebugMessageCallback(openGLDebugCallback, nullptr);
@@ -132,24 +120,13 @@ void CreateGLFWWindow()
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 	io.IniFilename = nullptr;
 	char cjkFontPath[MAX_PATH];
-	if (FindCJKFontPath(cjkFontPath, sizeof(cjkFontPath)) != nullptr)
-	{
-		// 使用系统中文字体并只打包简体中文常用字，避免纹理图集过大
-		ImFontConfig fontConfig;
-		fontConfig.OversampleH = 2;
-		fontConfig.OversampleV = 1;
-		io.Fonts->AddFontFromFileTTF(cjkFontPath, 24.0f, &fontConfig, GetUIGlyphRanges(io.Fonts));
-	}
-	else
-	{
-		// 未找到中文字体时仍使用内置字体，保证界面可启动
-		io.Fonts->AddFontFromMemoryCompressedTTF(DroidSans_compressed_data, DroidSans_compressed_size, 24.0f);
-	}
+	const char *fontPath = FindCJKFontPath(cjkFontPath, sizeof(cjkFontPath));
+	LoadUIFonts(io.Fonts, fontPath);
 
 	ImGui_ImplGlfw_InitForOpenGL(glfwWindow, true);
 	ImGui_ImplOpenGL3_Init("#version 330");
 
-	ImGui::StyleColorsDark();
+	ApplyFlatTheme();
 
 	glGenTextures(1, &fboTextureHandle);
 	glBindTexture(GL_TEXTURE_2D, fboTextureHandle);
@@ -393,10 +370,145 @@ void RunLoop()
 	}
 }
 
+void RunPreviewLoop()
+{
+	while (!glfwWindowShouldClose(glfwWindow))
+	{
+		int width, height;
+		glfwGetFramebufferSize(glfwWindow, &width, &height);
+
+		ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(fboTextureWidth), static_cast<float>(fboTextureHeight));
+
+		ImGui_ImplGlfw_SetReadMouseFromGlfw(true);
+		ImGui_ImplOpenGL3_NewFrame();
+		ImGui_ImplGlfw_NewFrame();
+		ImGui::NewFrame();
+
+		BuildPreviewWindow(glfwGetTime());
+
+		ImGui::Render();
+
+		glBindFramebuffer(GL_FRAMEBUFFER, fboHandle);
+		glViewport(0, 0, fboTextureWidth, fboTextureHeight);
+		glClearColor(0, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+
+		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+		if (width && height)
+		{
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, fboHandle);
+			glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glfwSwapBuffers(glfwWindow);
+		}
+
+		glfwWaitEventsTimeout(1.0 / 60.0);
+	}
+}
+
+bool SaveFramebufferRGBA(const std::wstring &path)
+{
+	std::vector<unsigned char> pixels(static_cast<size_t>(fboTextureWidth) * static_cast<size_t>(fboTextureHeight) * 4);
+	glBindFramebuffer(GL_FRAMEBUFFER, fboHandle);
+	glReadPixels(0, 0, fboTextureWidth, fboTextureHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+	std::ofstream out(path, std::ios::binary | std::ios::trunc);
+	if (!out.is_open())
+		return false;
+	out.write(reinterpret_cast<const char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+	return out.good();
+}
+
+void RunPreviewCapture(const std::wstring &outDir)
+{
+	CreateDirectoryW(outDir.c_str(), nullptr);
+	SetPreviewShowSwitcher(false);
+
+	struct CaptureScene
+	{
+		int presetIndex;
+		int tabIndex;
+		const wchar_t *fileName;
+		double animTime;
+	};
+
+	const CaptureScene scenes[] = {
+		{ 0, 0, L"01_main_uncalibrated.raw", 1.15 },
+		{ 1, 0, L"02_main_calibrated.raw", 1.15 },
+		{ 1, 1, L"03_tab_advanced.raw", 1.15 },
+		{ 2, 0, L"04_modal_calibrating_good.raw", 1.15 },
+		{ 3, 0, L"05_modal_calibrating_toofast.raw", 1.15 },
+		{ 6, 0, L"06_modal_completed.raw", 1.15 },
+		{ 7, 0, L"07_continuous_running.raw", 1.15 },
+		{ 8, 0, L"08_continuous_warning.raw", 1.15 },
+	};
+
+	for (size_t i = 0; i < sizeof(scenes) / sizeof(scenes[0]); ++i)
+	{
+		SetPreviewState(scenes[i].presetIndex, scenes[i].tabIndex);
+
+		// 连续渲染多帧确保弹窗与自动布局稳定
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(fboTextureWidth), static_cast<float>(fboTextureHeight));
+			ImGui_ImplOpenGL3_NewFrame();
+			ImGui_ImplGlfw_NewFrame();
+			ImGui::NewFrame();
+
+			BuildPreviewWindow(scenes[i].animTime);
+
+			ImGui::Render();
+
+			glBindFramebuffer(GL_FRAMEBUFFER, fboHandle);
+			glViewport(0, 0, fboTextureWidth, fboTextureHeight);
+			glClearColor(0, 0, 0, 1);
+			glClear(GL_COLOR_BUFFER_BIT);
+
+			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		}
+
+		std::wstring fullPath = outDir;
+		if (!fullPath.empty() && fullPath.back() != L'\\' && fullPath.back() != L'/')
+			fullPath += L"\\";
+		fullPath += scenes[i].fileName;
+		if (!SaveFramebufferRGBA(fullPath))
+			throw std::runtime_error("Failed to write preview capture frame");
+	}
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLine, _In_ int nCmdShow)
 {
 	_getcwd(cwd, MAX_PATH);
-	HandleCommandLine(lpCmdLine);
+
+	bool previewMode = false;
+	bool previewCaptureMode = false;
+	std::wstring captureOutDir;
+
+	int argc = 0;
+	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (argv)
+	{
+		for (int i = 1; i < argc; ++i)
+		{
+			if (lstrcmpW(argv[i], L"-preview") == 0)
+			{
+				previewMode = true;
+			}
+			else if (lstrcmpW(argv[i], L"-preview-capture") == 0 && (i + 1) < argc)
+			{
+				previewCaptureMode = true;
+				captureOutDir = argv[++i];
+			}
+		}
+		LocalFree(argv);
+	}
+
+	if (!previewMode && !previewCaptureMode)
+		HandleCommandLine(lpCmdLine);
 
 #ifdef DEBUG_LOGS
 	CreateConsole();
@@ -411,13 +523,26 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 	glfwSetErrorCallback(GLFWErrorCallback);
 
 	try {
-		InitVR();
-		CreateGLFWWindow();
-		InitCalibrator();
-		LoadProfile(CalCtx);
-		RunLoop();
+		if (previewCaptureMode)
+		{
+			CreateGLFWWindow(false, false);
+			RunPreviewCapture(captureOutDir);
+		}
+		else if (previewMode)
+		{
+			CreateGLFWWindow(false, true);
+			RunPreviewLoop();
+		}
+		else
+		{
+			InitVR();
+			CreateGLFWWindow(true, true);
+			InitCalibrator();
+			LoadProfile(CalCtx);
+			RunLoop();
 
-		vr::VR_Shutdown();
+			vr::VR_Shutdown();
+		}
 
 		if (fboHandle)
 			glDeleteFramebuffers(1, &fboHandle);
