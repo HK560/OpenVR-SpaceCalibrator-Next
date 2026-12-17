@@ -97,6 +97,7 @@ struct CalibrationRuntimeState
 		VERY_SLOW = 2
 	};
 	Speed calibrationSpeed = FAST;
+	CalibrationAlgorithm calibrationAlgorithm = CalibrationAlgorithm::Original;
 
 	CalibrationSession session;
 	ContinuousCalibration continuous;

@@ -337,7 +337,10 @@ CalibrationTickActions ProcessCalibrationTick(
 		ctx.lastFailureReason.clear();
 		ctx.state = CalibrationState::Collecting;
 		ctx.wantedUpdateInterval = kCollectionSampleIntervalSeconds;
-		ctx.Log("开始校准...\n");
+		ctx.Log(ctx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned
+			? "开始校准...（算法：时间对齐，抗延迟）\n"
+			: "开始校准...（算法：原始）\n");
+		ctx.Log("请缓慢匀速画 8 字，速度过快会降低校准精度。\n");
 		return actions;
 	}
 
@@ -398,10 +401,11 @@ CalibrationTickActions ProcessCalibrationTick(
 		for (size_t i = 0; i < bufferedSamples.size(); ++i)
 			allIndices.push_back(static_cast<int>(i));
 		const CalibrationCoverage quickCoverage = EvaluateOrientationCoverage(bufferedSamples, allIndices);
-		const CalibrationOptions defaultSolveOptions;
+		CalibrationOptions solveOptions;
+		solveOptions.algorithm = ctx.calibrationAlgorithm;
 		CalibrationSolveResult result;
-		if (quickCoverage.secondAxisRms < defaultSolveOptions.minCoverageSecondAxisRmsRad ||
-			quickCoverage.ratio < defaultSolveOptions.minCoverageEigenRatio)
+		if (quickCoverage.secondAxisRms < solveOptions.minCoverageSecondAxisRmsRad ||
+			quickCoverage.ratio < solveOptions.minCoverageEigenRatio)
 		{
 			result.failure = CalibrationFailure::LowCoverage;
 			result.quality.inputCount = static_cast<int>(bufferedSamples.size());
@@ -409,7 +413,7 @@ CalibrationTickActions ProcessCalibrationTick(
 		}
 		else
 		{
-			result = SolveCalibration(bufferedSamples, ctx.session.Scale());
+			result = SolveCalibration(bufferedSamples, ctx.session.Scale(), solveOptions);
 		}
 		ctx.lastQuality = result.quality;
 		ctx.hasQualityReport = true;
@@ -442,6 +446,28 @@ CalibrationTickActions ProcessCalibrationTick(
 				result.quality.inputCount,
 				result.quality.rejectedCount);
 			ctx.Log(buf);
+			if (result.quality.temporalAligned)
+			{
+				if (result.quality.estimatedTimeOffsetMs >= 0.0)
+				{
+					snprintf(
+						buf, sizeof buf,
+						"时间对齐：估计目标延迟 %.1f ms，已校正\n",
+						result.quality.estimatedTimeOffsetMs);
+				}
+				else
+				{
+					snprintf(
+						buf, sizeof buf,
+						"时间对齐：估计目标超前 %.1f ms（参考滞后），已校正\n",
+						std::abs(result.quality.estimatedTimeOffsetMs));
+				}
+				ctx.Log(buf);
+			}
+			else if (ctx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned)
+			{
+				ctx.Log("时间对齐：未检测到显著时间偏置，已使用原始算法\n");
+			}
 			ctx.Log("校准完成，配置已保存\n");
 
 			ctx.state = CalibrationState::None;

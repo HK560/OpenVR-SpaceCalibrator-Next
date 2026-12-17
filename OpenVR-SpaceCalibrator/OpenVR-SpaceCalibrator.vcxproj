@@ -93,6 +93,7 @@
     <ClInclude Include="CalibrationMath.h" />
     <ClInclude Include="CalibrationProfile.h" />
     <ClInclude Include="CalibrationSession.h" />
+    <ClInclude Include="TemporalAlignment.h" />
     <ClInclude Include="Configuration.h" />
     <ClInclude Include="ContinuousCalibration.h" />
     <ClInclude Include="EmbeddedFiles.h" />
@@ -131,6 +132,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="CalibrationSession.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="TemporalAlignment.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="Configuration.cpp" />

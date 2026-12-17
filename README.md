@@ -53,6 +53,10 @@ If you have some ideas for how to improve the calibration process, let me know!
 
 The current implementation uses quaternion relative-rotation vector alignment with robust outlier rejection, a known-scale augmented translation solve, joint refinement, coverage/condition quality gates, and a single-stage sample collection. Calibration metrics (rotation/position residuals and inlier counts) are shown in the UI and written to the progress log.
 
+Two calibration algorithms can be selected in the UI (the selection is persisted in profile settings):
+- **Original**: the default solver described above.
+- **Time-aligned (latency compensation)**: estimates the constant relative time offset between the reference and target tracking streams from rotation-trajectory consistency, interpolates the target pose to the aligned timestamps, and then runs the original solver. If the trajectory lacks enough excitation or the estimate is unreliable, it safely falls back to the original algorithm. This improves one-shot calibration for devices with higher pose latency (for example inside-out controllers), but drawing the figure-8 too fast still increases prediction and filtering errors, so move smoothly and at a moderate speed. The progress log and UI also show the estimated offset when this algorithm is applied.
+
 ### Continuous calibration
 
 Continuous calibration is disabled by default and requires an existing valid calibration profile. Enable it in the UI only when a target device is rigidly mounted to the reference device; it refines small tracking drift incrementally and keeps the manual scale unchanged. Manual calibration and profile editing temporarily suspend continuous updates. Device bindings use device serial numbers and pause with a warning if the bound devices are missing.

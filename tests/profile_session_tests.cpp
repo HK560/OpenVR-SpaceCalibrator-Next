@@ -66,6 +66,7 @@ namespace
 		settings.continuousCalibration = true;
 		settings.referenceDeviceSerial = "REF-001";
 		settings.targetDeviceSerial = "TGT-002";
+		settings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
 
 		std::stringstream stream;
 		std::string error;
@@ -90,6 +91,7 @@ namespace
 		Check(parsedSettings.continuousCalibration, "parsed continuous setting");
 		Check(parsedSettings.referenceDeviceSerial == "REF-001", "parsed reference serial");
 		Check(parsedSettings.targetDeviceSerial == "TGT-002", "parsed target serial");
+		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "parsed time-aligned algorithm setting");
 
 		// 旧格式只有 Euler 字段。
 		const std::string legacyJson =
@@ -121,12 +123,14 @@ namespace
 		clearedSettings.continuousCalibration = false;
 		clearedSettings.referenceDeviceSerial = "R";
 		clearedSettings.targetDeviceSerial = "T";
+		clearedSettings.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
 		std::stringstream clearedStream;
 		Check(SerializeProfiles(cleared, clearedSettings, clearedStream, &error), "serialize cleared settings-only");
 		std::stringstream clearedInput(clearedStream.str());
 		Check(DeserializeProfiles(clearedInput, parsedProfile, parsedSettings, &error), "deserialize settings-only");
 		Check(!parsedProfile.valid, "settings-only has no valid profile");
 		Check(parsedSettings.referenceDeviceSerial == "R" && parsedSettings.targetDeviceSerial == "T", "settings-only keeps serials");
+		Check(parsedSettings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned, "settings-only keeps selected algorithm");
 
 		// 损坏 JSON 不崩溃。
 		std::stringstream corruptInput("{not json");

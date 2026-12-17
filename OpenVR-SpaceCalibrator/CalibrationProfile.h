@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CalibrationMath.h"
+
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
@@ -34,6 +36,7 @@ struct CalibrationProfileSettings
 	bool continuousCalibration = false;
 	std::string referenceDeviceSerial;
 	std::string targetDeviceSerial;
+	CalibrationAlgorithm calibrationAlgorithm = CalibrationAlgorithm::Original;
 };
 
 // 序列化根数组：有效 profile 时输出 [profile, settings]；清除校准后输出 [settings]。

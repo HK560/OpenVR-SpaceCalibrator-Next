@@ -42,6 +42,12 @@ enum class CalibrationFailure
 
 std::string CalibrationFailureToString(CalibrationFailure failure);
 
+enum class CalibrationAlgorithm
+{
+	Original = 0,
+	TimeAligned = 1,
+};
+
 struct CalibrationQuality
 {
 	double rotationRmsDeg = 0.0;
@@ -54,6 +60,8 @@ struct CalibrationQuality
 	Eigen::Vector3d coverageEigenvalues = Eigen::Vector3d::Zero();
 	double translationCondition = 0.0;
 	double solveMilliseconds = 0.0;
+	double estimatedTimeOffsetMs = 0.0;
+	bool temporalAligned = false;
 };
 
 struct CalibrationSolveResult
@@ -94,7 +102,18 @@ struct CalibrationOptions
 	int refinementMaxIterations = 12;
 	double refinementHuberDelta = 1.5;
 	double refinementStepTolerance = 1.0e-8;
+
+	// TimeAligned 算法：估计并校正目标设备的相对时间偏置（目标滞后为正），
+	// 无法可靠估计时自动回退到原算法。
+	CalibrationAlgorithm algorithm = CalibrationAlgorithm::Original;
+	double maxTimeOffsetSeconds = 0.15;
+	double timeOffsetCoarseStepSeconds = 0.002;
+	double minTimeOffsetRotationSignal = 0.008;
+	double maxTimeInterpolationGapSeconds = 0.0;
 };
+
+// 求解加权互协方差矩阵 C = sum(w_k * ref_k * tgt_k^T) 对应的最接近正交旋转矩阵（Kabsch）。
+bool SolveKabschRotation(const Eigen::Matrix3d &crossCovariance, Eigen::Matrix3d &rotationOut);
 
 // 将旋转从目标坐标映射到参考坐标：p_ref = R * p_tgt + t。
 // scale 为驱动中已知的手动缩放系数，平移方程使用 R * (scale * p_tgt) + t。

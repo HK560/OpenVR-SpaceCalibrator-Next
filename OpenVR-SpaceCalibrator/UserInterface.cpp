@@ -170,6 +170,29 @@ void BuildMenu(bool runningInOverlay)
 		ImGui::Columns(1);
 
 		ImGui::Text("");
+		ImGui::Columns(3, NULL, false);
+		ImGui::Text("校准算法");
+
+		ImGui::NextColumn();
+		if (ImGui::RadioButton(" 原始算法（默认）", CalCtx.calibrationAlgorithm == CalibrationAlgorithm::Original) &&
+			CalCtx.calibrationAlgorithm != CalibrationAlgorithm::Original)
+		{
+			CalCtx.calibrationAlgorithm = CalibrationAlgorithm::Original;
+			SaveProfile(CalCtx);
+		}
+
+		ImGui::NextColumn();
+		if (ImGui::RadioButton(" 时间对齐（抗延迟）", CalCtx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned) &&
+			CalCtx.calibrationAlgorithm != CalibrationAlgorithm::TimeAligned)
+		{
+			CalCtx.calibrationAlgorithm = CalibrationAlgorithm::TimeAligned;
+			SaveProfile(CalCtx);
+		}
+
+		ImGui::Columns(1);
+		ImGui::TextColored(ImColor(0.9f, 0.7f, 0.2f), "提示：请缓慢匀速画 8 字，速度过快会降低校准精度");
+
+		ImGui::Text("");
 		if (CalCtx.validProfile)
 		{
 			if (ImGui::Checkbox(" 启用连续校准（需将目标设备固定在参考设备上）", &CalCtx.continuousCalibration))
@@ -206,6 +229,21 @@ void BuildMenu(bool runningInOverlay)
 					CalCtx.lastQuality.inlierCount,
 					CalCtx.lastQuality.inputCount,
 					CalCtx.lastQuality.rejectedCount);
+				if (CalCtx.lastQuality.temporalAligned)
+				{
+					if (CalCtx.lastQuality.estimatedTimeOffsetMs >= 0.0)
+					{
+						ImGui::Text(
+							"时间对齐：估计目标延迟 %.1f ms，已校正",
+							CalCtx.lastQuality.estimatedTimeOffsetMs);
+					}
+					else
+					{
+						ImGui::Text(
+							"时间对齐：估计目标超前 %.1f ms（参考滞后），已校正",
+							std::abs(CalCtx.lastQuality.estimatedTimeOffsetMs));
+					}
+				}
 			}
 			else if (!CalCtx.lastFailureReason.empty())
 			{

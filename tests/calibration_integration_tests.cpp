@@ -1,5 +1,6 @@
 #include "CalibrationController.h"
 #include "CalibrationProfile.h"
+#include "calibration_test_helpers.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -91,6 +92,12 @@ namespace
 		int glitchStartTick = -1;
 		int glitchLength = 0;
 
+		// 连续图 8 轨迹模式：用于验证相对时间偏置算法。
+		bool smoothMotion = false;
+		double motionTime = 0.0;
+		double motionPeriodSeconds = 1.8;
+		double targetDelaySeconds = 0.0;
+
 		int saveCount = 0;
 		int applyProfileCount = 0;
 		int transformCommandCount = 0;
@@ -133,16 +140,33 @@ namespace
 		{
 			std::mt19937 rng(0x12340000u + static_cast<uint32_t>(tickIndex));
 			std::normal_distribution<double> normal(0.0, 1.0);
-			const Eigen::Quaterniond refRotation = RandomQuaternion(rng);
-			const Eigen::Vector3d refPosition = Eigen::Vector3d(normal(rng) * 0.35, normal(rng) * 0.35, normal(rng) * 0.35);
-			CalibrationPose referencePose(refRotation, refPosition);
-
 			const Eigen::Matrix3d trueMatrix = trueRotation.toRotationMatrix();
+
+			CalibrationPose referencePose;
 			CalibrationPose rawTargetPose;
-			rawTargetPose.rotation = NormalizeQuaternion(trueRotation.conjugate() * referencePose.rotation * heldRotation);
-			rawTargetPose.position =
-				(trueMatrix.transpose() *
-					(referencePose.position + referencePose.rotation.toRotationMatrix() * heldTranslation - trueTranslation)) / trueScale;
+			if (smoothMotion)
+			{
+				const double t = motionTime;
+				motionTime += 1.0 / 90.0;
+				referencePose = test_helpers::MakeFigureEightPose(t, motionPeriodSeconds);
+				const CalibrationPose delayedReference = test_helpers::MakeFigureEightPose(t - targetDelaySeconds, motionPeriodSeconds);
+				rawTargetPose.rotation = NormalizeQuaternion(
+					trueRotation.conjugate() * delayedReference.rotation * heldRotation);
+				rawTargetPose.position =
+					(trueMatrix.transpose() *
+						(delayedReference.position +
+							delayedReference.rotation.toRotationMatrix() * heldTranslation - trueTranslation)) / trueScale;
+			}
+			else
+			{
+				const Eigen::Quaterniond refRotation = RandomQuaternion(rng);
+				const Eigen::Vector3d refPosition = Eigen::Vector3d(normal(rng) * 0.35, normal(rng) * 0.35, normal(rng) * 0.35);
+				referencePose = CalibrationPose(refRotation, refPosition);
+				rawTargetPose.rotation = NormalizeQuaternion(trueRotation.conjugate() * referencePose.rotation * heldRotation);
+				rawTargetPose.position =
+					(trueMatrix.transpose() *
+						(referencePose.position + referencePose.rotation.toRotationMatrix() * heldTranslation - trueTranslation)) / trueScale;
+			}
 
 			generatedDevicePoses[0] = referencePose;
 			generatedDevicePoses[1] = referencePose;
@@ -668,6 +692,102 @@ namespace
 		Check(std::abs(loadedProfile.scale - profile.scale) < 1.0e-12, "integration profile scale roundtrip");
 		Check(loadedSettings.continuousCalibration && loadedSettings.referenceDeviceSerial == "REF1", "integration settings roundtrip");
 	}
+
+	struct TimeAlignedRunResult
+	{
+		bool completed = false;
+		double rotationErrorDeg = 0.0;
+		double translationErrorMm = 0.0;
+		bool temporalAligned = false;
+		double estimatedTimeOffsetMs = 0.0;
+		std::string logText;
+	};
+
+	TimeAlignedRunResult RunFigureEightCalibration(
+		CalibrationAlgorithm algorithm,
+		unsigned seed,
+		double delaySeconds,
+		double periodSeconds = 1.8,
+		double orientationNoiseSigmaDeg = 0.03)
+	{
+		SyntheticFixture fixture = MakeFixture(seed);
+		SimulatedVrEnvironment &env = fixture.env;
+		env.smoothMotion = true;
+		env.motionPeriodSeconds = periodSeconds;
+		env.targetDelaySeconds = delaySeconds;
+		env.orientationNoiseSigmaDeg = orientationNoiseSigmaDeg;
+		env.positionNoiseSigmaMeters = 0.0002;
+
+		CalibrationRuntimeState ctx;
+		InitializeManualContext(ctx, env);
+		ctx.calibrationAlgorithm = algorithm;
+		bool sawSave = false;
+		int ticks = 0;
+		const bool completed = RunManualCalibration(ctx, env, 10.0, 1.0 / 90.0, 400, sawSave, ticks);
+
+		TimeAlignedRunResult result;
+		result.completed = completed;
+		result.rotationErrorDeg = Degrees(RotationAngleRad(ctx.calibratedRotationQuaternion * env.trueRotation.conjugate()));
+		result.translationErrorMm = (ctx.calibratedTranslation - env.trueTranslation * 100.0).norm() * 10.0;
+		result.temporalAligned = ctx.lastQuality.temporalAligned;
+		result.estimatedTimeOffsetMs = ctx.lastQuality.estimatedTimeOffsetMs;
+		for (size_t i = 0; i < ctx.messages.size(); ++i)
+		{
+			if (ctx.messages[i].type == CalibrationRuntimeState::Message::String)
+				result.logText += ctx.messages[i].str;
+		}
+		return result;
+	}
+
+	void TestTimeAlignedAlgorithmIntegration()
+	{
+		const TimeAlignedRunResult original = RunFigureEightCalibration(
+			CalibrationAlgorithm::Original, 7201, 0.04);
+		const TimeAlignedRunResult aligned = RunFigureEightCalibration(
+			CalibrationAlgorithm::TimeAligned, 7201, 0.04);
+
+		std::cout << "integration time-aligned: original rotErr=" << original.rotationErrorDeg
+			<< " transErrMm=" << original.translationErrorMm
+			<< " | aligned rotErr=" << aligned.rotationErrorDeg
+			<< " transErrMm=" << aligned.translationErrorMm
+			<< " temporal=" << (aligned.temporalAligned ? "yes" : "no")
+			<< " offsetMs=" << aligned.estimatedTimeOffsetMs << "\n";
+
+		Check(original.completed, "original algorithm completes delayed figure-eight calibration");
+		Check(aligned.completed, "time-aligned algorithm completes delayed figure-eight calibration");
+		Check(aligned.temporalAligned, "time-aligned algorithm estimates and applies time offset");
+		Check(std::abs(aligned.estimatedTimeOffsetMs - 40.0) < 10.0,
+			"integration estimated delay close to 40 ms");
+		Check(aligned.rotationErrorDeg < 0.8, "integration time-aligned rotation error < 0.8 deg");
+		Check(aligned.translationErrorMm < 5.0, "integration time-aligned translation error < 5 mm");
+		Check(aligned.rotationErrorDeg < original.rotationErrorDeg,
+			"integration time-aligned rotation error improves over original");
+		Check(aligned.logText.find("速度过快") != std::string::npos,
+			"calibration log warns user not to move too fast");
+		Check(aligned.logText.find("时间对齐") != std::string::npos,
+			"calibration log reports time-aligned algorithm");
+
+		// 负延迟（参考滞后、目标超前）端到端验证。
+		const TimeAlignedRunResult negativeAligned = RunFigureEightCalibration(
+			CalibrationAlgorithm::TimeAligned, 7202, -0.04);
+		Check(negativeAligned.completed, "negative-delay time-aligned calibration completes");
+		Check(negativeAligned.temporalAligned, "negative-delay triggers temporal alignment");
+		Check(std::abs(negativeAligned.estimatedTimeOffsetMs - (-40.0)) < 10.0,
+			"integration estimated negative delay close to -40 ms");
+		Check(negativeAligned.rotationErrorDeg < 0.8, "integration negative-delay rotation error < 0.8 deg");
+		Check(negativeAligned.translationErrorMm < 5.0, "integration negative-delay translation error < 5 mm");
+		Check(negativeAligned.logText.find("目标超前") != std::string::npos,
+			"negative-delay calibration log reports target leading");
+
+		// 零延迟慢速带噪端到端验证：应安全回退至原始算法。
+		const TimeAlignedRunResult zeroAligned = RunFigureEightCalibration(
+			CalibrationAlgorithm::TimeAligned, 7203, 0.0, 3.0, 0.08);
+		Check(zeroAligned.completed, "zero-delay slow noisy calibration completes");
+		Check(!zeroAligned.temporalAligned, "zero-delay slow noisy falls back to original");
+		Check(zeroAligned.rotationErrorDeg < 0.3, "zero-delay fallback rotation error < 0.3 deg");
+		Check(zeroAligned.logText.find("已使用原始算法") != std::string::npos,
+			"zero-delay fallback log reports falling back to original algorithm");
+	}
 }
 
 int main()
@@ -678,6 +798,7 @@ int main()
 	TestContinuousPersistenceAfterNoMoreUpdates();
 	TestHmdMismatchDisablesProfile();
 	TestProfilePersistenceFromIntegration();
+	TestTimeAlignedAlgorithmIntegration();
 
 	if (g_failures != 0)
 	{

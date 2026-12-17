@@ -1,9 +1,11 @@
 #include "CalibrationMath.h"
+#include "calibration_test_helpers.h"
 
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -338,6 +340,288 @@ namespace
 		Check(result.valid, "N=500 data should solve");
 		Check(result.quality.solveMilliseconds < 500.0, "N=500 solve should be under 500 ms in test build");
 	}
+
+	SyntheticData MakeDelayedFigureEightData(
+		int count,
+		double delaySeconds,
+		double orientationNoiseSigmaDeg,
+		double positionNoiseSigmaMeters,
+		unsigned seed,
+		double periodSeconds = 1.8,
+		double positionDelaySeconds = std::numeric_limits<double>::quiet_NaN(),
+		double gapAtRatio = -1.0,
+		double gapSeconds = 0.0,
+		bool headJitter = false)
+	{
+		std::mt19937 rng(seed);
+		std::normal_distribution<double> normal(0.0, 1.0);
+		SyntheticData data;
+		data.calibrationRotation = RandomQuaternion(rng);
+		data.calibrationTranslation = Eigen::Vector3d(normal(rng) * 0.5, normal(rng) * 0.3, normal(rng) * 0.5);
+		data.heldRotation = RandomQuaternion(rng);
+		data.heldTranslation = Eigen::Vector3d(0.05, -0.03, 0.02);
+		data.scale = 1.0;
+
+		const double posDelay = std::isfinite(positionDelaySeconds) ? positionDelaySeconds : delaySeconds;
+		const Eigen::Matrix3d calibrationMatrix = data.calibrationRotation.toRotationMatrix();
+		const double orientationNoise = orientationNoiseSigmaDeg * 3.14159265358979323846 / 180.0;
+		const double dt = 1.0 / 90.0;
+		double t = 0.0;
+		const int gapIndex = gapAtRatio > 0.0 ? static_cast<int>(count * gapAtRatio) : -1;
+		const int secondGapIndex = gapAtRatio > 0.0 ? static_cast<int>(count * (gapAtRatio + 0.3)) : -1;
+		for (int i = 0; i < count; ++i)
+		{
+			if (gapSeconds > 0.0 && (i == gapIndex || i == secondGapIndex))
+				t += gapSeconds;
+
+			const CalibrationPose referencePose = test_helpers::MakeFigureEightPose(t, periodSeconds);
+			const CalibrationPose delayedRotReference = test_helpers::MakeFigureEightPose(t - delaySeconds, periodSeconds);
+			const CalibrationPose delayedPosReference = test_helpers::MakeFigureEightPose(t - posDelay, periodSeconds);
+
+			CalibrationPose targetPose;
+			targetPose.rotation = NormalizeQuaternion(
+				data.calibrationRotation.conjugate() * delayedRotReference.rotation * data.heldRotation);
+			targetPose.position =
+				(calibrationMatrix.transpose() *
+					(delayedPosReference.position +
+						delayedPosReference.rotation.toRotationMatrix() * data.heldTranslation -
+						data.calibrationTranslation)) / data.scale;
+
+			double localRotNoise = orientationNoise;
+			double localPosNoise = positionNoiseSigmaMeters;
+			if (headJitter && t < 0.12)
+			{
+				localRotNoise = 6.0 * 3.14159265358979323846 / 180.0;
+				localPosNoise = 0.02;
+			}
+
+			CalibrationSample sample;
+			sample.reference.rotation = NormalizeQuaternion(referencePose.rotation * SmallRotation(rng, localRotNoise));
+			sample.reference.position = referencePose.position +
+				Eigen::Vector3d(normal(rng), normal(rng), normal(rng)) * localPosNoise;
+			sample.target.rotation = NormalizeQuaternion(targetPose.rotation * SmallRotation(rng, localRotNoise));
+			sample.target.position = targetPose.position +
+				Eigen::Vector3d(normal(rng), normal(rng), normal(rng)) * localPosNoise;
+			sample.time = t;
+			data.samples.push_back(sample);
+			t += dt;
+		}
+		return data;
+	}
+
+	void TestTimeAlignedDelayCorrection()
+	{
+		CalibrationOptions originalOptions;
+		CalibrationOptions alignedOptions;
+		alignedOptions.algorithm = CalibrationAlgorithm::TimeAligned;
+
+		const double delays[] = { 0.0, 0.03, 0.06 };
+		for (int i = 0; i < 3; ++i)
+		{
+			const SyntheticData data = MakeDelayedFigureEightData(120, delays[i], 0.03, 0.0002, 2026 + i);
+			const CalibrationSolveResult original = SolveCalibration(data.samples, data.scale, originalOptions);
+			const CalibrationSolveResult aligned = SolveCalibration(data.samples, data.scale, alignedOptions);
+			PrintResult(std::string("delay original ") + std::to_string(delays[i] * 1000.0), original);
+			PrintResult(std::string("delay aligned ") + std::to_string(delays[i] * 1000.0), aligned);
+			Check(aligned.valid, "time-aligned delayed data should solve");
+			if (!aligned.valid)
+				continue;
+
+			const double rotationErrorDeg = Degrees(RotationAngleRad(aligned.rotation * data.calibrationRotation.conjugate()));
+			const double translationErrorMm = (aligned.translation - data.calibrationTranslation).norm() * 1000.0;
+			std::cout << "delay " << delays[i] * 1000.0 << "ms: rotErr=" << rotationErrorDeg
+				<< " transErrMm=" << translationErrorMm
+				<< " offsetMs=" << aligned.quality.estimatedTimeOffsetMs
+				<< " temporalAligned=" << (aligned.quality.temporalAligned ? "yes" : "no") << "\n";
+			Check(rotationErrorDeg < 0.5, "time-aligned delayed rotation error < 0.5 deg");
+			Check(translationErrorMm < 4.0, "time-aligned delayed translation error < 4 mm");
+			if (delays[i] >= 0.02)
+			{
+				Check(aligned.quality.temporalAligned, "time-aligned algorithm should apply for delayed trajectory");
+				Check(std::abs(aligned.quality.estimatedTimeOffsetMs - delays[i] * 1000.0) < 8.0,
+					"estimated time offset should match simulated delay");
+				if (original.valid)
+				{
+					const double originalRotationErrorDeg =
+						Degrees(RotationAngleRad(original.rotation * data.calibrationRotation.conjugate()));
+					std::cout << "  original rotErr=" << originalRotationErrorDeg << "\n";
+					Check(rotationErrorDeg < originalRotationErrorDeg,
+						"time-aligned rotation should be more accurate than original under delay");
+				}
+			}
+		}
+	}
+
+	void TestTimeAlignedFallbackOnIncoherentSamples()
+	{
+		// 原始随机位姿序列没有连续轨迹，时间偏置不可辨识，必须安全回退而不破坏求解。
+		const SyntheticData data = MakeSyntheticData(120, 1.0, 0.08, 0.0005, 4321);
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+		const CalibrationSolveResult result = SolveCalibration(data.samples, data.scale, options);
+		PrintResult("time-aligned incoherent", result);
+		Check(result.valid, "time-aligned solver should fall back and still solve incoherent data");
+		if (result.valid)
+		{
+			Check(!result.quality.temporalAligned, "incoherent timeline should not report temporal alignment");
+			Check(Degrees(RotationAngleRad(result.rotation * data.calibrationRotation.conjugate())) < 1.0,
+				"fallback rotation error < 1 deg");
+		}
+	}
+
+	void TestTimeAlignedZeroDelayNoFalseTriggerUnderNoise()
+	{
+		CalibrationOptions originalOptions;
+		CalibrationOptions alignedOptions;
+		alignedOptions.algorithm = CalibrationAlgorithm::TimeAligned;
+
+		const double periods[] = { 1.8, 2.5, 3.0, 3.5 };
+		const double noises[] = { 0.03, 0.06, 0.10, 0.15 };
+		int falseTriggers = 0;
+		for (int p = 0; p < 4; ++p)
+		{
+			for (int n = 0; n < 4; ++n)
+			{
+				for (unsigned seedOffset = 0; seedOffset < 5; ++seedOffset)
+				{
+					const unsigned seed = static_cast<unsigned>(5000 + p * 100 + n * 10 + seedOffset);
+					const SyntheticData data = MakeDelayedFigureEightData(
+						100, 0.0, noises[n], 0.0005, seed, periods[p]);
+					const CalibrationSolveResult orig = SolveCalibration(data.samples, data.scale, originalOptions);
+					const CalibrationSolveResult aligned = SolveCalibration(data.samples, data.scale, alignedOptions);
+					Check(aligned.valid, "zero-delay noisy figure-eight should solve");
+					if (!aligned.valid || !orig.valid)
+						continue;
+					if (aligned.quality.temporalAligned)
+						++falseTriggers;
+					const double origRotErr = Degrees(RotationAngleRad(orig.rotation * data.calibrationRotation.conjugate()));
+					const double alignedRotErr = Degrees(RotationAngleRad(aligned.rotation * data.calibrationRotation.conjugate()));
+					Check(alignedRotErr <= origRotErr + 0.05, "zero-delay time-aligned must not degrade rotation accuracy");
+					Check(alignedRotErr < 0.25, "zero-delay noisy rotation error should stay < 0.25 deg");
+				}
+			}
+		}
+		std::cout << "zero-delay noisy false triggers: " << falseTriggers << "/80\n";
+		Check(falseTriggers == 0, "zero-delay noisy figure-eight should not falsely trigger temporal alignment");
+	}
+
+	void TestTimeAlignedNegativeDelay()
+	{
+		const SyntheticData data = MakeDelayedFigureEightData(120, -0.04, 0.05, 0.0005, 301);
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+		const CalibrationSolveResult result = SolveCalibration(data.samples, data.scale, options);
+		PrintResult("negative delay -40ms", result);
+		Check(result.valid, "negative delay (-40ms) should solve");
+		if (result.valid)
+		{
+			Check(result.quality.temporalAligned, "negative delay should apply temporal alignment");
+			Check(std::abs(result.quality.estimatedTimeOffsetMs - (-40.0)) < 8.0,
+				"negative delay estimate should match -40ms");
+			Check(Degrees(RotationAngleRad(result.rotation * data.calibrationRotation.conjugate())) < 0.5,
+				"negative delay rotation error < 0.5 deg");
+			Check((result.translation - data.calibrationTranslation).norm() * 1000.0 < 4.0,
+				"negative delay translation error < 4 mm");
+		}
+	}
+
+	void TestTimeAlignedWithTrackingGaps()
+	{
+		const SyntheticData data = MakeDelayedFigureEightData(
+			120, 0.04, 0.03, 0.0002, 401, 1.8, 0.04, 0.35, 0.5);
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+		const CalibrationSolveResult result = SolveCalibration(data.samples, data.scale, options);
+		PrintResult("tracking gaps 40ms", result);
+		Check(result.valid, "delayed data with tracking gaps should solve");
+		if (result.valid)
+		{
+			Check(result.quality.temporalAligned, "delayed data with tracking gaps should apply temporal alignment");
+			Check(std::abs(result.quality.estimatedTimeOffsetMs - 40.0) < 8.0,
+				"estimated offset with tracking gaps should match 40ms");
+			Check(Degrees(RotationAngleRad(result.rotation * data.calibrationRotation.conjugate())) < 0.5,
+				"tracking gap rotation error < 0.5 deg");
+			Check((result.translation - data.calibrationTranslation).norm() * 1000.0 < 4.0,
+				"tracking gap translation error < 4 mm");
+		}
+	}
+
+	void TestTimeAlignedHeadJitterZeroDelay()
+	{
+		const SyntheticData data = MakeDelayedFigureEightData(
+			120, 0.0, 0.03, 0.0002, 501, 2.2, 0.0, -1.0, 0.0, true);
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+		const CalibrationSolveResult result = SolveCalibration(data.samples, data.scale, options);
+		PrintResult("head jitter zero delay", result);
+		Check(result.valid, "head-jitter zero-delay data should solve");
+		if (result.valid)
+		{
+			Check(!result.quality.temporalAligned, "head-jitter zero-delay should not falsely trigger temporal alignment");
+			Check(Degrees(RotationAngleRad(result.rotation * data.calibrationRotation.conjugate())) < 0.2,
+				"head-jitter zero-delay rotation error < 0.2 deg");
+		}
+	}
+
+	void TestTimeAlignedSplitRotPosDelay()
+	{
+		// 旋转延迟 40ms 而位置延迟 0ms：门控应拒绝会导致平移严重恶化的时间对齐结果。
+		const SyntheticData data = MakeDelayedFigureEightData(
+			120, 0.04, 0.03, 0.0002, 601, 1.8, 0.0);
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+		const CalibrationSolveResult result = SolveCalibration(data.samples, data.scale, options);
+		PrintResult("split rot40 pos0", result);
+		if (result.valid)
+		{
+			const double transErrMm = (result.translation - data.calibrationTranslation).norm() * 1000.0;
+			Check(transErrMm < 15.0, "split delay must not silently return severely degraded translation");
+		}
+	}
+
+	void TestTimeAlignedNonFiniteInputs()
+	{
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+
+		SyntheticData nanPose = MakeDelayedFigureEightData(120, 0.04, 0.03, 0.0002, 1001);
+		nanPose.samples[10].target.position.x() = std::numeric_limits<double>::quiet_NaN();
+		const CalibrationSolveResult rNanPose = SolveCalibration(nanPose.samples, nanPose.scale, options);
+		Check(!rNanPose.valid && rNanPose.failure == CalibrationFailure::NonFiniteResult,
+			"NaN pose should fail immediately with NonFiniteResult");
+
+		SyntheticData infTime = MakeDelayedFigureEightData(120, 0.04, 0.03, 0.0002, 1002);
+		infTime.samples.back().time = std::numeric_limits<double>::infinity();
+		const CalibrationSolveResult rInfTime = SolveCalibration(infTime.samples, infTime.scale, options);
+		Check(!rInfTime.valid && rInfTime.failure == CalibrationFailure::NonFiniteResult,
+			"Inf timestamp should fail with NonFiniteResult");
+
+		SyntheticData nanTime = MakeDelayedFigureEightData(120, 0.04, 0.03, 0.0002, 1003);
+		nanTime.samples[25].time = std::numeric_limits<double>::quiet_NaN();
+		const CalibrationSolveResult rNanTime = SolveCalibration(nanTime.samples, nanTime.scale, options);
+		Check(!rNanTime.valid && rNanTime.failure == CalibrationFailure::NonFiniteResult,
+			"NaN timestamp should fail with NonFiniteResult");
+	}
+
+	void TestTimeAlignedLargeSamplePerformance()
+	{
+		CalibrationOptions options;
+		options.algorithm = CalibrationAlgorithm::TimeAligned;
+
+		const SyntheticData delayed = MakeDelayedFigureEightData(500, 0.04, 0.05, 0.0005, 801, 2.2);
+		const CalibrationSolveResult rDelayed = SolveCalibration(delayed.samples, delayed.scale, options);
+		PrintResult("time-aligned n500 40ms", rDelayed);
+		Check(rDelayed.valid, "N=500 delayed data should solve");
+		Check(rDelayed.quality.temporalAligned, "N=500 delayed data should apply temporal alignment");
+		Check(rDelayed.quality.solveMilliseconds < 500.0, "N=500 delayed time-aligned should be under 500 ms");
+
+		const SyntheticData zeroDelay = MakeDelayedFigureEightData(500, 0.0, 0.05, 0.0005, 802, 2.2);
+		const CalibrationSolveResult rZero = SolveCalibration(zeroDelay.samples, zeroDelay.scale, options);
+		PrintResult("time-aligned n500 0ms", rZero);
+		Check(rZero.valid, "N=500 zero-delay data should solve");
+		Check(!rZero.quality.temporalAligned, "N=500 zero-delay should fall back cleanly");
+		Check(rZero.quality.solveMilliseconds < 500.0, "N=500 zero-delay fallback should be under 500 ms");
+	}
 }
 
 int main()
@@ -349,6 +633,15 @@ int main()
 	TestNearPi();
 	TestRefinement();
 	TestPerformance();
+	TestTimeAlignedDelayCorrection();
+	TestTimeAlignedFallbackOnIncoherentSamples();
+	TestTimeAlignedZeroDelayNoFalseTriggerUnderNoise();
+	TestTimeAlignedNegativeDelay();
+	TestTimeAlignedWithTrackingGaps();
+	TestTimeAlignedHeadJitterZeroDelay();
+	TestTimeAlignedSplitRotPosDelay();
+	TestTimeAlignedNonFiniteInputs();
+	TestTimeAlignedLargeSamplePerformance();
 
 	if (g_failures != 0)
 	{

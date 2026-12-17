@@ -228,6 +228,13 @@ namespace
 			settings.referenceDeviceSerial = serial;
 		if (GetString(object, "target_device_serial", serial))
 			settings.targetDeviceSerial = serial;
+		std::string algorithm;
+		if (GetString(object, "calibration_algorithm", algorithm))
+		{
+			settings.calibrationAlgorithm = (algorithm == "time_aligned")
+				? CalibrationAlgorithm::TimeAligned
+				: CalibrationAlgorithm::Original;
+		}
 		return true;
 	}
 }
@@ -299,6 +306,8 @@ bool SerializeProfiles(
 		SetBool(settingsObject, "continuous_calibration", settings.continuousCalibration);
 		SetString(settingsObject, "reference_device_serial", settings.referenceDeviceSerial);
 		SetString(settingsObject, "target_device_serial", settings.targetDeviceSerial);
+		SetString(settingsObject, "calibration_algorithm",
+			settings.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned ? "time_aligned" : "original");
 		picojson::value settingsValue;
 		settingsValue.set<picojson::object>(settingsObject);
 		entries.push_back(settingsValue);

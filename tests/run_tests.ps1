@@ -53,6 +53,7 @@ function Build-And-Run([string]$name, [string[]]$sources) {
 
 $mathSources = @(
     "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
+    "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
     "tests\calibration_math_tests.cpp"
 )
 Build-And-Run "calibration_math_tests.exe" $mathSources
@@ -60,6 +61,7 @@ Build-And-Run "calibration_math_tests.exe" $mathSources
 if (Test-Path "OpenVR-SpaceCalibrator\CalibrationProfile.cpp") {
     $featureSources = @(
         "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
+        "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
         "OpenVR-SpaceCalibrator\CalibrationProfile.cpp",
         "OpenVR-SpaceCalibrator\CalibrationSession.cpp",
         "OpenVR-SpaceCalibrator\ContinuousCalibration.cpp",
@@ -71,6 +73,7 @@ if (Test-Path "OpenVR-SpaceCalibrator\CalibrationProfile.cpp") {
 if (Test-Path "OpenVR-SpaceCalibrator\CalibrationController.cpp") {
     $integrationSources = @(
         "OpenVR-SpaceCalibrator\CalibrationMath.cpp",
+        "OpenVR-SpaceCalibrator\TemporalAlignment.cpp",
         "OpenVR-SpaceCalibrator\CalibrationProfile.cpp",
         "OpenVR-SpaceCalibrator\CalibrationSession.cpp",
         "OpenVR-SpaceCalibrator\ContinuousCalibration.cpp",

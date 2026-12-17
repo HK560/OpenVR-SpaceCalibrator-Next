@@ -1,4 +1,5 @@
 #include "CalibrationMath.h"
+#include "TemporalAlignment.h"
 
 #include <algorithm>
 #include <chrono>
@@ -91,21 +92,8 @@ namespace
 			cross += weight * (pair.refVec * pair.tgtVec.transpose());
 		}
 
-		if (!cross.allFinite() || cross.norm() < 1.0e-15)
-			return RotationSolve();
-
-		Eigen::JacobiSVD<Eigen::Matrix3d> svd(cross, Eigen::ComputeFullU | Eigen::ComputeFullV);
-		Eigen::Matrix3d u = svd.matrixU();
-		Eigen::Matrix3d v = svd.matrixV();
-		if (!u.allFinite() || !v.allFinite())
-			return RotationSolve();
-
-		Eigen::Matrix3d diagonal = Eigen::Matrix3d::Identity();
-		if ((u * v.transpose()).determinant() < 0.0)
-			diagonal(2, 2) = -1.0;
-
-		const Eigen::Matrix3d rotationMatrix = u * diagonal * v.transpose();
-		if (!rotationMatrix.allFinite())
+		Eigen::Matrix3d rotationMatrix;
+		if (!SolveKabschRotation(cross, rotationMatrix))
 			return RotationSolve();
 
 		Eigen::Quaterniond q(rotationMatrix);
@@ -975,6 +963,29 @@ namespace
 	}
 }
 
+bool SolveKabschRotation(const Eigen::Matrix3d &crossCovariance, Eigen::Matrix3d &rotationOut)
+{
+	if (!crossCovariance.allFinite() || crossCovariance.norm() < 1.0e-15)
+		return false;
+
+	Eigen::JacobiSVD<Eigen::Matrix3d> svd(crossCovariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
+	const Eigen::Matrix3d u = svd.matrixU();
+	const Eigen::Matrix3d v = svd.matrixV();
+	if (!u.allFinite() || !v.allFinite())
+		return false;
+
+	Eigen::Matrix3d diagonal = Eigen::Matrix3d::Identity();
+	if ((u * v.transpose()).determinant() < 0.0)
+		diagonal(2, 2) = -1.0;
+
+	const Eigen::Matrix3d rotation = u * diagonal * v.transpose();
+	if (!rotation.allFinite())
+		return false;
+
+	rotationOut = rotation;
+	return true;
+}
+
 std::string CalibrationFailureToString(CalibrationFailure failure)
 {
 	switch (failure)
@@ -1058,7 +1069,8 @@ CalibrationSolveResult SolveCalibration(
 
 	for (size_t i = 0; i < samples.size(); ++i)
 	{
-		if (!IsFiniteQuaternion(samples[i].reference.rotation) ||
+		if (!IsFiniteScalar(samples[i].time) ||
+			!IsFiniteQuaternion(samples[i].reference.rotation) ||
 			!IsFiniteQuaternion(samples[i].target.rotation) ||
 			!IsFiniteVector(samples[i].reference.position) ||
 			!IsFiniteVector(samples[i].target.position))
@@ -1066,6 +1078,75 @@ CalibrationSolveResult SolveCalibration(
 			result.failure = CalibrationFailure::NonFiniteResult;
 			return result;
 		}
+	}
+
+	// 可选算法：先估计目标轨迹的相对时间偏置并重采样对齐，再与原始求解结果做残差对比门控；
+	// 估计不可靠、对齐失败或空间残差未显著改善时自动回退到原算法。
+	if (options.algorithm == CalibrationAlgorithm::TimeAligned)
+	{
+		CalibrationOptions coreOptions = options;
+		coreOptions.algorithm = CalibrationAlgorithm::Original;
+
+		double estimatedOffset = 0.0;
+		double maxGapSeconds = 0.0;
+		std::vector<CalibrationSample> alignedSamples;
+		const bool hasAlignedSamples =
+			EstimateRelativeTimeOffset(samples, options, estimatedOffset, maxGapSeconds) &&
+			BuildTimeAlignedSamples(samples, estimatedOffset, maxGapSeconds, alignedSamples) &&
+			static_cast<int>(alignedSamples.size()) >= coreOptions.minSamples;
+
+		if (hasAlignedSamples)
+		{
+			CalibrationSolveResult alignedResult = SolveCalibration(alignedSamples, scale, coreOptions);
+			CalibrationSolveResult baselineResult = SolveCalibration(samples, scale, coreOptions);
+
+			bool acceptAligned = alignedResult.valid;
+			if (acceptAligned && baselineResult.valid)
+			{
+				// 若原解已有效，时间对齐必须同时显著降低旋转残差且不明显恶化位置残差。
+				const bool rotationImproved =
+					alignedResult.quality.rotationRmsDeg <= baselineResult.quality.rotationRmsDeg * 0.85 &&
+					(baselineResult.quality.rotationRmsDeg - alignedResult.quality.rotationRmsDeg) >= 0.05;
+				const double maxAllowedPositionRms = std::max(
+					baselineResult.quality.positionRmsMm * 1.15,
+					baselineResult.quality.positionRmsMm + 0.5);
+				const bool positionSafe = alignedResult.quality.positionRmsMm <= maxAllowedPositionRms;
+				acceptAligned = rotationImproved && positionSafe;
+			}
+			else if (acceptAligned &&
+				baselineResult.failure == CalibrationFailure::ExcessiveResidual &&
+				baselineResult.quality.positionRmsMm > 0.0)
+			{
+				// 防止旋转与位置延迟不同步时，用旋转对齐强行移动位置造成平移精度严重劣化。
+				if (alignedResult.quality.positionRmsMm >
+					std::max(10.0, baselineResult.quality.positionRmsMm * 2.0))
+				{
+					acceptAligned = false;
+				}
+			}
+
+			if (acceptAligned)
+			{
+				alignedResult.quality.estimatedTimeOffsetMs = estimatedOffset * 1000.0;
+				alignedResult.quality.temporalAligned = true;
+				alignedResult.quality.solveMilliseconds = std::chrono::duration<double, std::milli>(
+					std::chrono::steady_clock::now() - startTime).count();
+				return alignedResult;
+			}
+
+			baselineResult.quality.estimatedTimeOffsetMs = 0.0;
+			baselineResult.quality.temporalAligned = false;
+			baselineResult.quality.solveMilliseconds = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - startTime).count();
+			return baselineResult;
+		}
+
+		CalibrationSolveResult fallback = SolveCalibration(samples, scale, coreOptions);
+		fallback.quality.estimatedTimeOffsetMs = 0.0;
+		fallback.quality.temporalAligned = false;
+		fallback.quality.solveMilliseconds = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - startTime).count();
+		return fallback;
 	}
 
 	const std::vector<PairObservation> moderatePairs = BuildModeratePairs(samples, options);

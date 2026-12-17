@@ -43,6 +43,7 @@ namespace
 		settings.continuousCalibration = ctx.continuousCalibration;
 		settings.referenceDeviceSerial = ctx.continuousReferenceSerial;
 		settings.targetDeviceSerial = ctx.continuousTargetSerial;
+		settings.calibrationAlgorithm = ctx.calibrationAlgorithm;
 		return settings;
 	}
 
@@ -51,6 +52,7 @@ namespace
 		ctx.continuousCalibration = settings.continuousCalibration;
 		ctx.continuousReferenceSerial = settings.referenceDeviceSerial;
 		ctx.continuousTargetSerial = settings.targetDeviceSerial;
+		ctx.calibrationAlgorithm = settings.calibrationAlgorithm;
 	}
 
 	void ApplyProfile(CalibrationContext &ctx, const CalibrationProfileData &data)
