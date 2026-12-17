@@ -6,9 +6,15 @@
 
 namespace
 {
+	const double kPi = 3.14159265358979323846;
 	const double kCollectionSampleIntervalSeconds = 1.0 / 90.0;
 	const double kContinuousTickIntervalSeconds = 1.0 / 30.0;
 	const uint32_t kInvalidDeviceId = static_cast<uint32_t>(-1);
+	const double kTooFastAngularDegPerSec = 180.0;
+	const double kTooFastLinearMetersPerSec = 0.75;
+	const double kTooSlowAngularDegPerSec = 18.0;
+	const double kMotionSmoothingTauSeconds = 0.12;
+	const double kCoverageEvalIntervalSeconds = 0.15;
 
 	RuntimeTransformCommand MakeResetCommand(uint32_t id)
 	{
@@ -188,6 +194,208 @@ namespace
 			ctx.continuous.MarkPersisted(time);
 		}
 	}
+
+	CalibrationCoverage EvaluateSessionCoverage(const std::vector<CalibrationSample> &samples)
+	{
+		std::vector<int> indices;
+		indices.reserve(samples.size());
+		for (size_t i = 0; i < samples.size(); ++i)
+			indices.push_back(static_cast<int>(i));
+		return EvaluateOrientationCoverage(samples, indices);
+	}
+
+	void ApplyCoverageResult(
+		CalibrationLiveTelemetry &telemetry,
+		const CalibrationCoverage &coverage,
+		const CalibrationOptions &options,
+		int sampleCount)
+	{
+		if (sampleCount < 3)
+		{
+			telemetry.primaryAxisSpreadDeg = 0.0;
+			telemetry.coverageProgress = 0.0;
+			telemetry.coverageSufficient = false;
+			return;
+		}
+
+		telemetry.primaryAxisSpreadDeg = std::sqrt(std::max(0.0, coverage.eigenvalues(0))) * 180.0 / kPi;
+		telemetry.coverageSufficient =
+			coverage.secondAxisRms >= options.minCoverageSecondAxisRmsRad &&
+			coverage.ratio >= options.minCoverageEigenRatio;
+
+		const double axisFactor = std::min(1.0, coverage.secondAxisRms / std::max(1.0e-6, options.minCoverageSecondAxisRmsRad));
+		const double ratioFactor = std::min(1.0, coverage.ratio / std::max(1.0e-6, options.minCoverageEigenRatio));
+		telemetry.coverageProgress = std::max(0.0, std::min(1.0, std::min(axisFactor, ratioFactor)));
+	}
+
+	void UpdateMotionMetrics(
+		CalibrationLiveTelemetry &telemetry,
+		double time,
+		bool referenceValid,
+		const CalibrationPose &referencePose)
+	{
+		if (!referenceValid)
+		{
+			telemetry.internal.hasLastMotionPose = false;
+			telemetry.internal.fastSpeedHoldUntil = -1.0;
+			telemetry.angularSpeedDegPerSec = 0.0;
+			telemetry.speedState = CalibrationSpeedState::Idle;
+			return;
+		}
+
+		double instLinearMeters = 0.0;
+		if (telemetry.internal.hasLastMotionPose)
+		{
+			const double dt = time - telemetry.internal.lastMotionTime;
+			if (dt > 1.0e-4 && dt <= 0.5)
+			{
+				const Eigen::Quaterniond delta = NormalizeQuaternion(
+					referencePose.rotation * telemetry.internal.lastReferencePose.rotation.conjugate());
+				const double instAngularDeg = (RotationAngleRad(delta) * 180.0 / kPi) / dt;
+				instLinearMeters = (referencePose.position - telemetry.internal.lastReferencePose.position).norm() / dt;
+				const double alpha = 1.0 - std::exp(-dt / kMotionSmoothingTauSeconds);
+				telemetry.angularSpeedDegPerSec =
+					(1.0 - alpha) * telemetry.angularSpeedDegPerSec + alpha * instAngularDeg;
+			}
+		}
+
+		telemetry.internal.lastReferencePose = referencePose;
+		telemetry.internal.lastMotionTime = time;
+		telemetry.internal.hasLastMotionPose = true;
+
+		if (telemetry.angularSpeedDegPerSec > kTooFastAngularDegPerSec ||
+			instLinearMeters > kTooFastLinearMetersPerSec)
+		{
+			telemetry.internal.fastSpeedHoldUntil = time + 0.45;
+		}
+
+		// 采样准入只看旋转角度变化，因此仅根据角速度判定过慢，避免纯平移误报节奏良好。
+		if (telemetry.angularSpeedDegPerSec > kTooFastAngularDegPerSec ||
+			instLinearMeters > kTooFastLinearMetersPerSec ||
+			time < telemetry.internal.fastSpeedHoldUntil)
+		{
+			telemetry.speedState = CalibrationSpeedState::TooFast;
+		}
+		else if (telemetry.angularSpeedDegPerSec < kTooSlowAngularDegPerSec)
+		{
+			telemetry.speedState = CalibrationSpeedState::TooSlow;
+		}
+		else
+		{
+			telemetry.speedState = CalibrationSpeedState::Good;
+		}
+	}
+
+	void UpdateCoverageMetrics(CalibrationRuntimeState &ctx, double time)
+	{
+		const std::vector<CalibrationSample> &samples = ctx.session.Samples();
+		const int sampleCount = static_cast<int>(samples.size());
+		CalibrationOptions options;
+		options.algorithm = ctx.calibrationAlgorithm;
+
+		if (sampleCount < 3)
+		{
+			ApplyCoverageResult(ctx.liveTelemetry, CalibrationCoverage(), options, sampleCount);
+			return;
+		}
+
+		const bool countChangedEnough =
+			ctx.liveTelemetry.internal.lastCoverageSampleCount < 0 ||
+			(sampleCount - ctx.liveTelemetry.internal.lastCoverageSampleCount) >= 4;
+		const bool intervalElapsed =
+			ctx.liveTelemetry.internal.lastCoverageEvalTime < 0.0 ||
+			(time - ctx.liveTelemetry.internal.lastCoverageEvalTime) >= kCoverageEvalIntervalSeconds;
+		if (!countChangedEnough && !intervalElapsed)
+			return;
+
+		const CalibrationCoverage coverage = EvaluateSessionCoverage(samples);
+		ApplyCoverageResult(ctx.liveTelemetry, coverage, options, sampleCount);
+		ctx.liveTelemetry.internal.lastCoverageSampleCount = sampleCount;
+		ctx.liveTelemetry.internal.lastCoverageEvalTime = time;
+	}
+
+	void UpdateLiveGuidance(CalibrationRuntimeState &ctx, bool settling)
+	{
+		CalibrationLiveTelemetry &t = ctx.liveTelemetry;
+
+		if (!t.referenceTracking || !t.targetTracking)
+		{
+			t.guidance = CalibrationGuidance::TrackingLost;
+			if (!t.referenceTracking && !t.targetTracking)
+				t.guidanceTitle = "参考与目标设备均丢失追踪";
+			else if (!t.referenceTracking)
+				t.guidanceTitle = "参考设备丢失追踪";
+			else
+				t.guidanceTitle = "目标设备丢失追踪";
+			t.guidanceDetail = "请确保设备处于追踪视野内，等待恢复";
+			return;
+		}
+
+		if (settling)
+		{
+			t.guidance = CalibrationGuidance::Preparing;
+			t.guidanceTitle = "正在初始化校准";
+			t.guidanceDetail = "请保持两台设备紧贴稳定";
+			return;
+		}
+
+		if (t.speedState == CalibrationSpeedState::TooFast)
+		{
+			t.guidance = CalibrationGuidance::MoveTooFast;
+			t.guidanceTitle = "动作过快，请放慢速度";
+			t.guidanceDetail = "速度过快会放大追踪延迟误差，请平稳缓慢转动";
+			return;
+		}
+
+		if (t.solveAttempts > 0 && ctx.lastLoggedSolveFailure != CalibrationFailure::None)
+		{
+			const CalibrationFailure failure = ctx.lastLoggedSolveFailure;
+			if (failure == CalibrationFailure::LowCoverage ||
+				failure == CalibrationFailure::NoValidPairs ||
+				failure == CalibrationFailure::IllConditionedTranslation)
+			{
+				t.guidance = CalibrationGuidance::NeedMoreAngles;
+				t.guidanceTitle = "转动方向较单一，请多方向转动";
+				t.guidanceDetail = "不要只在同一平面画圈，请加入倾斜与翻转动作";
+			}
+			else
+			{
+				t.guidance = CalibrationGuidance::SolveRetrying;
+				t.guidanceTitle = FailureReasonText(failure);
+				t.guidanceDetail = "正在继续采集并自动重试，请紧握设备缓慢画 8 字";
+			}
+			return;
+		}
+
+		const int angleCheckThreshold = std::max(20, (t.targetSamples * 35) / 100);
+		if (t.collectedSamples >= angleCheckThreshold && !t.coverageSufficient)
+		{
+			t.guidance = CalibrationGuidance::NeedMoreAngles;
+			if (t.primaryAxisSpreadDeg < 10.0)
+			{
+				t.guidanceTitle = "转动幅度偏小，请加大转动角度";
+				t.guidanceDetail = "请扩大画 8 字幅度，覆盖更多姿态方向";
+			}
+			else
+			{
+				t.guidanceTitle = "转动方向较单一，请多方向转动";
+				t.guidanceDetail = "不要只在同一平面画圈，请加入倾斜与翻转动作";
+			}
+			return;
+		}
+
+		if (t.elapsedSeconds > 0.6 && t.speedState == CalibrationSpeedState::TooSlow)
+		{
+			t.guidance = CalibrationGuidance::MoveTooSlow;
+			t.guidanceTitle = "转动过慢或静止，请缓慢画 8 字";
+			t.guidanceDetail = "保持两台设备紧贴并持续转动，以采集有效姿态";
+			return;
+		}
+
+		t.guidance = CalibrationGuidance::CollectingSamples;
+		t.guidanceTitle = "动作节奏良好";
+		t.guidanceDetail = "请保持缓慢匀速、多方向画 8 字";
+	}
 }
 
 std::string FailureReasonText(CalibrationFailure failure)
@@ -228,12 +436,36 @@ void StartCalibrationCommand(CalibrationRuntimeState &ctx)
 	ctx.state = CalibrationState::Begin;
 	ctx.wantedUpdateInterval = kCollectionSampleIntervalSeconds;
 	ctx.messages.clear();
+	++ctx.logRevision;
 	ctx.hasQualityReport = false;
 	ctx.lastQuality = CalibrationQuality();
 	ctx.lastFailureReason = "";
 	ctx.lastLoggedSolveFailure = CalibrationFailure::None;
 	ctx.timeLastTrackingWarning = -1.0;
 	ctx.collectionSettleTime = 0.0;
+	ctx.liveTelemetry = CalibrationLiveTelemetry();
+	ctx.liveTelemetry.active = true;
+	ctx.liveTelemetry.targetSamples = static_cast<int>(ctx.SampleCount());
+	ctx.liveTelemetry.guidance = CalibrationGuidance::Preparing;
+	ctx.liveTelemetry.guidanceTitle = "正在初始化校准";
+	ctx.liveTelemetry.guidanceDetail = "正在检查设备追踪状态...";
+}
+
+void CancelCalibrationCommand(CalibrationRuntimeState &ctx)
+{
+	if (ctx.state != CalibrationState::Begin && ctx.state != CalibrationState::Collecting)
+		return;
+
+	SuspendContinuous(ctx, false);
+	ctx.session.Abort();
+	ctx.state = CalibrationState::None;
+	ctx.wantedUpdateInterval = 1.0;
+	ctx.timeLastScan = -10.0;
+	ctx.liveTelemetry.active = false;
+	ctx.liveTelemetry.guidance = CalibrationGuidance::Idle;
+	ctx.liveTelemetry.guidanceTitle = "校准已取消";
+	ctx.liveTelemetry.guidanceDetail = "已恢复原有校准配置";
+	ctx.Log("\n已取消校准\n");
 }
 
 CalibrationTickActions ProcessCalibrationTick(
@@ -315,6 +547,15 @@ CalibrationTickActions ProcessCalibrationTick(
 		{
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
+			ctx.liveTelemetry.active = false;
+			ctx.liveTelemetry.referenceTracking = referenceDevice != nullptr && !referenceDevice->isTrackingReference && referenceDevice->validPose;
+			ctx.liveTelemetry.targetTracking = targetDevice != nullptr && !targetDevice->isTrackingReference && targetDevice->validPose;
+			ctx.liveTelemetry.guidance = CalibrationGuidance::Failed;
+			ctx.liveTelemetry.guidanceTitle = "设备未就绪，校准已中止";
+			ctx.liveTelemetry.guidanceDetail = "请确认参考设备与目标设备均已开机并处于正常追踪状态";
+			ctx.lastFailureReason = ctx.liveTelemetry.guidanceTitle;
+			ctx.lastCalibrationSucceeded = false;
+			ctx.hasQualityReport = true;
 			ctx.Log("校准中止！\n");
 			return actions;
 		}
@@ -337,6 +578,16 @@ CalibrationTickActions ProcessCalibrationTick(
 		ctx.lastFailureReason.clear();
 		ctx.state = CalibrationState::Collecting;
 		ctx.wantedUpdateInterval = kCollectionSampleIntervalSeconds;
+
+		ctx.liveTelemetry = CalibrationLiveTelemetry();
+		ctx.liveTelemetry.active = true;
+		ctx.liveTelemetry.targetSamples = static_cast<int>(sessionConfig.sampleBudget);
+		ctx.liveTelemetry.maxDurationSeconds = sessionConfig.maxDurationSeconds;
+		ctx.liveTelemetry.internal.sessionStartTime = time;
+		ctx.liveTelemetry.referenceTracking = true;
+		ctx.liveTelemetry.targetTracking = true;
+		UpdateLiveGuidance(ctx, true);
+
 		ctx.Log(ctx.calibrationAlgorithm == CalibrationAlgorithm::TimeAligned
 			? "开始校准...（算法：时间对齐，抗延迟）\n"
 			: "开始校准...（算法：原始）\n");
@@ -347,9 +598,6 @@ CalibrationTickActions ProcessCalibrationTick(
 	if (ctx.state == CalibrationState::Collecting)
 	{
 		ctx.wantedUpdateInterval = kCollectionSampleIntervalSeconds;
-		if (time < ctx.collectionSettleTime)
-			return actions;
-
 		const RuntimeDevice *referenceDevice = snapshot.FindById(ctx.referenceID);
 		const RuntimeDevice *targetDevice = snapshot.FindById(ctx.targetID);
 		const bool referenceValid = referenceDevice != nullptr && !referenceDevice->isTrackingReference && referenceDevice->validPose;
@@ -357,13 +605,31 @@ CalibrationTickActions ProcessCalibrationTick(
 		const CalibrationPose referencePose = referenceValid ? referenceDevice->pose : CalibrationPose();
 		const CalibrationPose targetPose = targetValid ? targetDevice->pose : CalibrationPose();
 
+		ctx.liveTelemetry.referenceTracking = referenceValid;
+		ctx.liveTelemetry.targetTracking = targetValid;
+		if (ctx.liveTelemetry.internal.sessionStartTime >= 0.0)
+			ctx.liveTelemetry.elapsedSeconds = std::max(0.0, time - ctx.liveTelemetry.internal.sessionStartTime);
+		UpdateMotionMetrics(ctx.liveTelemetry, time, referenceValid, referencePose);
+
+		if (time < ctx.collectionSettleTime)
+		{
+			UpdateLiveGuidance(ctx, true);
+			return actions;
+		}
+
 		const CalibrationSessionUpdate update = ctx.session.OnPose(
 			time, referenceValid, targetValid, referencePose, targetPose);
+		ctx.liveTelemetry.collectedSamples = static_cast<int>(ctx.session.RetainedCount());
+		ctx.liveTelemetry.targetSamples = static_cast<int>(ctx.session.Budget());
 		if (update.sampleAccepted)
+		{
 			ctx.Progress(ctx.session.ProgressCurrent(), ctx.session.ProgressTarget());
+			UpdateCoverageMetrics(ctx, time);
+		}
 
 		if (!update.trackingValid && update.failure == CalibrationSessionFailure::None)
 		{
+			UpdateLiveGuidance(ctx, false);
 			if (ctx.timeLastTrackingWarning < 0.0 || (time - ctx.timeLastTrackingWarning) >= 1.0)
 			{
 				ctx.Log("追踪暂时丢失，等待恢复...\n");
@@ -383,6 +649,14 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.hasQualityReport = true;
 			ctx.lastCalibrationSucceeded = false;
 			ctx.lastQuality = CalibrationQuality();
+			ctx.liveTelemetry.active = false;
+			ctx.liveTelemetry.guidance = CalibrationGuidance::Failed;
+			ctx.liveTelemetry.guidanceTitle = update.failure == CalibrationSessionFailure::TrackingLost
+				? "追踪长时间丢失，校准失败"
+				: "校准超时：数据或角度覆盖不足";
+			ctx.liveTelemetry.guidanceDetail = update.failure == CalibrationSessionFailure::TrackingLost
+				? "请检查基站、接收器与设备遮挡情况后重新校准"
+				: "当前有效数据或立体转动角度不足，请点击重新校准并缓慢画 8 字";
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
 			actions.applyProfile = true;
@@ -391,18 +665,22 @@ CalibrationTickActions ProcessCalibrationTick(
 			return actions;
 		}
 
+		UpdateLiveGuidance(ctx, false);
 		if (!update.shouldSolve)
 			return actions;
 
+		++ctx.liveTelemetry.solveAttempts;
+
 		// 求解前先做 O(N) 覆盖度预检，姿态几乎无变化时直接失败避免反复跑完整 RANSAC+LM。
 		const std::vector<CalibrationSample> &bufferedSamples = ctx.session.Samples();
-		std::vector<int> allIndices;
-		allIndices.reserve(bufferedSamples.size());
-		for (size_t i = 0; i < bufferedSamples.size(); ++i)
-			allIndices.push_back(static_cast<int>(i));
-		const CalibrationCoverage quickCoverage = EvaluateOrientationCoverage(bufferedSamples, allIndices);
+		const CalibrationCoverage quickCoverage = EvaluateSessionCoverage(bufferedSamples);
 		CalibrationOptions solveOptions;
 		solveOptions.algorithm = ctx.calibrationAlgorithm;
+		ApplyCoverageResult(
+			ctx.liveTelemetry, quickCoverage, solveOptions, static_cast<int>(bufferedSamples.size()));
+		ctx.liveTelemetry.internal.lastCoverageSampleCount = static_cast<int>(bufferedSamples.size());
+		ctx.liveTelemetry.internal.lastCoverageEvalTime = time;
+
 		CalibrationSolveResult result;
 		if (quickCoverage.secondAxisRms < solveOptions.minCoverageSecondAxisRmsRad ||
 			quickCoverage.ratio < solveOptions.minCoverageEigenRatio)
@@ -470,6 +748,12 @@ CalibrationTickActions ProcessCalibrationTick(
 			}
 			ctx.Log("校准完成，配置已保存\n");
 
+			ctx.liveTelemetry.active = false;
+			ctx.liveTelemetry.collectedSamples = ctx.liveTelemetry.targetSamples;
+			ctx.liveTelemetry.guidance = CalibrationGuidance::Succeeded;
+			ctx.liveTelemetry.guidanceTitle = "校准完成";
+			ctx.liveTelemetry.guidanceDetail = "配置已生效并保存";
+
 			ctx.state = CalibrationState::None;
 			ctx.wantedUpdateInterval = 1.0;
 			actions.applyProfile = true;
@@ -485,6 +769,7 @@ CalibrationTickActions ProcessCalibrationTick(
 			ctx.lastLoggedSolveFailure = result.failure;
 			ctx.Log(ctx.lastFailureReason + "，继续采集...\n");
 		}
+		UpdateLiveGuidance(ctx, false);
 		return actions;
 	}
 

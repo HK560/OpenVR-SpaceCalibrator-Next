@@ -257,7 +257,6 @@ namespace
 				++saveCount;
 		}
 
-	private:
 		CalibrationPose ApplyDriverTransform(uint32_t id, const CalibrationPose &rawPose) const
 		{
 			std::map<uint32_t, FakeTransform>::const_iterator it = transforms.find(id);
@@ -788,6 +787,258 @@ namespace
 		Check(zeroAligned.logText.find("已使用原始算法") != std::string::npos,
 			"zero-delay fallback log reports falling back to original algorithm");
 	}
+
+	void StepManualPose(
+		CalibrationRuntimeState &ctx,
+		SimulatedVrEnvironment &env,
+		double time,
+		const CalibrationPose &refPose)
+	{
+		const Eigen::Matrix3d trueMatrix = env.trueRotation.toRotationMatrix();
+		CalibrationPose rawTargetPose;
+		rawTargetPose.rotation = NormalizeQuaternion(
+			env.trueRotation.conjugate() * refPose.rotation * env.heldRotation);
+		rawTargetPose.position =
+			(trueMatrix.transpose() *
+				(refPose.position + refPose.rotation.toRotationMatrix() * env.heldTranslation - env.trueTranslation)) /
+			env.trueScale;
+
+		env.generatedDevicePoses[0] = refPose;
+		env.generatedDevicePoses[1] = refPose;
+		env.generatedDevicePoses[2] = env.ApplyDriverTransform(2, rawTargetPose);
+		env.generatedDevicePoses[3] = env.generatedDevicePoses[2];
+
+		const CalibrationTickActions actions = ProcessCalibrationTick(ctx, time, env.BuildSnapshot());
+		env.ApplyActions(actions);
+	}
+
+	void TestLiveTelemetryAndGuidance()
+	{
+		// 1. 静止 -> 过快 -> 单轴角度不足 -> 追踪丢失
+		{
+			SyntheticFixture fixture = MakeFixture(8301);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+
+			const double dt = 1.0 / 90.0;
+			double t = 1.0;
+			const CalibrationPose staticPose = test_helpers::MakeFigureEightPose(0.0, 2.2);
+			for (int i = 0; i < 80; ++i)
+			{
+				StepManualPose(ctx, env, t, staticPose);
+				t += dt;
+			}
+			Check(ctx.liveTelemetry.active, "telemetry active during collection");
+			Check(ctx.liveTelemetry.speedState == CalibrationSpeedState::TooSlow,
+				"stationary motion reports TooSlow");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::MoveTooSlow,
+				"stationary motion triggers MoveTooSlow guidance");
+
+			// 高速旋转（~320 deg/s）应触发 MoveTooFast。
+			for (int i = 0; i < 20; ++i)
+			{
+				const double angle = static_cast<double>(i) * (3.5 * kPi / 180.0);
+				CalibrationPose fastPose(
+					AxisAngleQuaternion(Eigen::Vector3d::UnitY(), angle),
+					Eigen::Vector3d(0.1 * std::sin(angle), 0.0, 0.0));
+				StepManualPose(ctx, env, t, fastPose);
+				t += dt;
+			}
+			Check(ctx.liveTelemetry.speedState == CalibrationSpeedState::TooFast,
+				"fast motion reports TooFast");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::MoveTooFast,
+				"fast motion triggers MoveTooFast guidance");
+
+			// 目标设备丢失追踪应立即进入 TrackingLost 引导。
+			env.targetTrackingValid = false;
+			StepManualPose(ctx, env, t, test_helpers::MakeFigureEightPose(0.5, 3.2));
+			Check(!ctx.liveTelemetry.targetTracking && ctx.liveTelemetry.referenceTracking,
+				"telemetry tracks per-device tracking state");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::TrackingLost,
+				"tracking loss triggers TrackingLost guidance");
+			Check(ctx.liveTelemetry.guidanceTitle.find("目标") != std::string::npos,
+				"TrackingLost guidance identifies missing target device");
+		}
+
+		// 1b. 独立会话只绕单一轴来回转动，累积超过 35% 样本，应触发 NeedMoreAngles。
+		{
+			SyntheticFixture fixture = MakeFixture(8304);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+
+			const double dt = 1.0 / 90.0;
+			double t = 1.0;
+			for (int i = 0; i < 85; ++i)
+			{
+				const double angle = 0.8 * std::sin(static_cast<double>(i) * 0.015);
+				CalibrationPose singleAxisPose(
+					AxisAngleQuaternion(Eigen::Vector3d::UnitZ(), angle),
+					Eigen::Vector3d::Zero());
+				StepManualPose(ctx, env, t, singleAxisPose);
+				t += dt;
+			}
+			Check(ctx.liveTelemetry.collectedSamples >= 35, "single-axis motion collected enough samples for angle check");
+			Check(!ctx.liveTelemetry.coverageSufficient, "single-axis motion has insufficient coverage");
+			Check(ctx.liveTelemetry.coverageProgress < 1.0, "insufficient coverage keeps progress below 100%");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::NeedMoreAngles,
+				"single-axis motion triggers NeedMoreAngles guidance");
+		}
+
+		// 1c. 纯线性平移（无旋转）不应增加样本，且速度判定应为 TooSlow。
+		{
+			SyntheticFixture fixture = MakeFixture(8305);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+
+			const double dt = 1.0 / 90.0;
+			double t = 1.0;
+			const Eigen::Quaterniond fixedRot = AxisAngleQuaternion(Eigen::Vector3d::UnitY(), 0.25);
+			for (int i = 0; i < 80; ++i)
+			{
+				CalibrationPose translatePose(
+					fixedRot,
+					Eigen::Vector3d(0.30 * static_cast<double>(i) * dt, 0.0, 0.0));
+				StepManualPose(ctx, env, t, translatePose);
+				t += dt;
+			}
+			Check(ctx.liveTelemetry.collectedSamples <= 1,
+				"pure translation without rotation does not accumulate samples");
+			Check(ctx.liveTelemetry.speedState == CalibrationSpeedState::TooSlow,
+				"pure translation without rotation reports TooSlow");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::MoveTooSlow,
+				"pure translation without rotation triggers MoveTooSlow guidance");
+		}
+
+		// 2. 正常缓慢画 8 字 -> 采集节奏良好 -> 覆盖达标 -> 校准完成。
+		{
+			SyntheticFixture fixture = MakeFixture(8302);
+			SimulatedVrEnvironment &env = fixture.env;
+			env.smoothMotion = true;
+			env.motionPeriodSeconds = 3.2;
+			env.orientationNoiseSigmaDeg = 0.03;
+			env.positionNoiseSigmaMeters = 0.0002;
+
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+
+			bool sawCollectingGood = false;
+			bool sawCoverageReady = false;
+			bool progressConsistentWhenReady = true;
+			double t = 5.0;
+			for (int tick = 0; tick < 300; ++tick)
+			{
+				env.AdvanceMotion();
+				const CalibrationTickActions actions = ProcessCalibrationTick(ctx, t, env.BuildSnapshot());
+				env.ApplyActions(actions);
+				if (ctx.liveTelemetry.guidance == CalibrationGuidance::CollectingSamples)
+					sawCollectingGood = true;
+				if (ctx.liveTelemetry.coverageSufficient)
+				{
+					sawCoverageReady = true;
+					if (ctx.liveTelemetry.coverageProgress < 1.0 - 1.0e-6)
+						progressConsistentWhenReady = false;
+				}
+				if (ctx.state == CalibrationState::None)
+					break;
+				t += 1.0 / 90.0;
+			}
+			Check(sawCollectingGood, "normal figure-eight enters CollectingSamples guidance");
+			Check(sawCoverageReady, "normal figure-eight reaches sufficient coverage");
+			Check(progressConsistentWhenReady, "coverageSufficient implies coverageProgress == 1.0");
+			Check(ctx.validProfile && ctx.liveTelemetry.guidance == CalibrationGuidance::Succeeded,
+				"completed calibration sets Succeeded telemetry guidance");
+			Check(!ctx.liveTelemetry.active, "completed calibration marks telemetry inactive");
+		}
+
+		// 3. 取消校准应立刻退出采集并恢复原有效校准 transform。
+		{
+			SyntheticFixture fixture = MakeFixture(8303);
+			SimulatedVrEnvironment &env = fixture.env;
+			env.smoothMotion = true;
+			env.motionPeriodSeconds = 2.0;
+
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			SetCalibrationRotation(ctx, env.trueRotation);
+			ctx.calibratedTranslation = env.trueTranslation * 100.0;
+			ctx.validProfile = true;
+
+			StartCalibrationCommand(ctx);
+			double t = 2.0;
+			for (int tick = 0; tick < 20; ++tick)
+			{
+				env.AdvanceMotion();
+				const CalibrationTickActions actions = ProcessCalibrationTick(ctx, t, env.BuildSnapshot());
+				env.ApplyActions(actions);
+				t += 1.0 / 90.0;
+			}
+			Check(!env.transforms[2].enabled, "collection resets target transform while running");
+
+			CancelCalibrationCommand(ctx);
+			Check(ctx.state == CalibrationState::None, "cancel returns state to None");
+			Check(!ctx.liveTelemetry.active, "cancel marks telemetry inactive");
+
+			env.AdvanceMotion();
+			const CalibrationTickActions restoreActions = ProcessCalibrationTick(ctx, t, env.BuildSnapshot());
+			env.ApplyActions(restoreActions);
+			Check(restoreActions.applyProfile && env.transforms[2].enabled,
+				"next tick after cancel immediately restores previous target transform");
+		}
+
+		// 4. Begin 阶段目标设备未就绪直接中止并正确设置失败终态。
+		{
+			SyntheticFixture fixture = MakeFixture(8306);
+			SimulatedVrEnvironment &env = fixture.env;
+			env.targetTrackingValid = false;
+
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+			StepManualPose(ctx, env, 1.0, test_helpers::MakeFigureEightPose(0.0, 2.0));
+
+			Check(ctx.state == CalibrationState::None, "Begin failure returns state to None");
+			Check(!ctx.liveTelemetry.active, "Begin failure marks telemetry inactive");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::Failed,
+				"Begin failure sets Failed telemetry guidance");
+			Check(!ctx.lastCalibrationSucceeded && ctx.hasQualityReport,
+				"Begin failure records failed quality report");
+		}
+
+		// 5. 采集中途持续丢失追踪超过超时窗口后进入 Failed 终态。
+		{
+			SyntheticFixture fixture = MakeFixture(8307);
+			SimulatedVrEnvironment &env = fixture.env;
+			CalibrationRuntimeState ctx;
+			InitializeManualContext(ctx, env);
+			StartCalibrationCommand(ctx);
+
+			const double dt = 1.0 / 90.0;
+			double t = 1.0;
+			for (int i = 0; i < 15; ++i)
+			{
+				StepManualPose(ctx, env, t, test_helpers::MakeFigureEightPose(static_cast<double>(i) * dt, 2.5));
+				t += dt;
+			}
+			env.targetTrackingValid = false;
+			for (int i = 0; i < 120 && ctx.state != CalibrationState::None; ++i)
+			{
+				StepManualPose(ctx, env, t, test_helpers::MakeFigureEightPose(0.5, 2.5));
+				t += dt;
+			}
+			Check(ctx.state == CalibrationState::None, "persistent tracking loss terminates calibration");
+			Check(!ctx.liveTelemetry.active, "persistent tracking loss marks telemetry inactive");
+			Check(ctx.liveTelemetry.guidance == CalibrationGuidance::Failed,
+				"persistent tracking loss sets Failed guidance");
+			Check(!ctx.lastCalibrationSucceeded, "persistent tracking loss marks calibration failed");
+		}
+	}
 }
 
 int main()
@@ -799,6 +1050,7 @@ int main()
 	TestHmdMismatchDisablesProfile();
 	TestProfilePersistenceFromIntegration();
 	TestTimeAlignedAlgorithmIntegration();
+	TestLiveTelemetryAndGuidance();
 
 	if (g_failures != 0)
 	{

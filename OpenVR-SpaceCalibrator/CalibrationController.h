@@ -19,6 +19,65 @@ enum class CalibrationState
 	Editing,
 };
 
+enum class CalibrationGuidance
+{
+	Idle,
+	Preparing,
+	TrackingLost,
+	MoveTooFast,
+	MoveTooSlow,
+	NeedMoreAngles,
+	CollectingSamples,
+	SolveRetrying,
+	Succeeded,
+	Failed,
+};
+
+enum class CalibrationSpeedState
+{
+	Idle,
+	TooSlow,
+	Good,
+	TooFast,
+};
+
+// 校准过程中用于实时数据面板与操作引导的遥测状态。
+struct CalibrationLiveTelemetry
+{
+	bool active = false;
+	int collectedSamples = 0;
+	int targetSamples = 0;
+	double elapsedSeconds = 0.0;
+	double maxDurationSeconds = 30.0;
+	int solveAttempts = 0;
+
+	bool referenceTracking = false;
+	bool targetTracking = false;
+
+	double angularSpeedDegPerSec = 0.0;
+	CalibrationSpeedState speedState = CalibrationSpeedState::Idle;
+
+	double primaryAxisSpreadDeg = 0.0;
+	double coverageProgress = 0.0;
+	bool coverageSufficient = false;
+
+	CalibrationGuidance guidance = CalibrationGuidance::Idle;
+	std::string guidanceTitle;
+	std::string guidanceDetail;
+
+	// 内部平滑与评估节流缓存，UI 不应直接读取。
+	struct InternalState
+	{
+		double sessionStartTime = -1.0;
+		bool hasLastMotionPose = false;
+		double lastMotionTime = -1.0;
+		CalibrationPose lastReferencePose;
+		int lastCoverageSampleCount = -1;
+		double lastCoverageEvalTime = -1.0;
+		double fastSpeedHoldUntil = -1.0;
+	} internal;
+};
+
 // 与具体 OpenVR/IPC 解耦的设备快照，供纯控制器与模拟测试环境使用。
 struct RuntimeDevice
 {
@@ -109,6 +168,7 @@ struct CalibrationRuntimeState
 	CalibrationQuality lastQuality;
 	std::string lastFailureReason;
 	CalibrationFailure lastLoggedSolveFailure = CalibrationFailure::None;
+	CalibrationLiveTelemetry liveTelemetry;
 
 	struct Message
 	{
@@ -125,6 +185,7 @@ struct CalibrationRuntimeState
 	};
 
 	std::vector<Message> messages;
+	uint64_t logRevision = 0;
 
 	// 清除校准数据但保留连续模式设置（settings 独立持久化）。
 	void Clear()
@@ -156,6 +217,7 @@ struct CalibrationRuntimeState
 		timeLastTrackingWarning = -1.0;
 		collectionSettleTime = 0.0;
 		wantedUpdateInterval = 1.0;
+		liveTelemetry = CalibrationLiveTelemetry();
 	}
 
 	size_t SampleCount() const
@@ -178,6 +240,7 @@ struct CalibrationRuntimeState
 			messages.push_back(Message(Message::String));
 
 		messages.back().str += msg;
+		++logRevision;
 	}
 
 	void Progress(int current, int target)
@@ -192,6 +255,7 @@ struct CalibrationRuntimeState
 
 void SetCalibrationRotation(CalibrationRuntimeState &ctx, const Eigen::Quaterniond &rotation);
 void StartCalibrationCommand(CalibrationRuntimeState &ctx);
+void CancelCalibrationCommand(CalibrationRuntimeState &ctx);
 std::string FailureReasonText(CalibrationFailure failure);
 
 // 纯状态机/采样/求解/连续校准/批量 transform 指令生成；不访问 OpenVR 或 IPC。

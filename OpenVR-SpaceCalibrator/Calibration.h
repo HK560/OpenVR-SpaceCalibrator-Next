@@ -33,5 +33,6 @@ extern CalibrationContext CalCtx;
 void InitCalibrator();
 void CalibrationTick(double time);
 void StartCalibration();
+void CancelCalibration();
 void LoadChaperoneBounds();
 void ApplyChaperoneBounds();

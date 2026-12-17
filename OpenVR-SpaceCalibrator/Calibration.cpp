@@ -155,6 +155,11 @@ void StartCalibration()
 	StartCalibrationCommand(CalCtx);
 }
 
+void CancelCalibration()
+{
+	CancelCalibrationCommand(CalCtx);
+}
+
 void CalibrationTick(double time)
 {
 	if (!vr::VRSystem())
